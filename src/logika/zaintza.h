@@ -74,6 +74,14 @@ KonexioErabakia konexioa_eguneratu(Konexioa* k, uint32_t orain_ms, bool wifi_ok,
 uint32_t berrabiarazteko_muga_ms(uint8_t segidako_berrabiarazteak);
 
 // ---------------------------------------------------------------------------
+// Latidoa (healthchecks.io)
+// ---------------------------------------------------------------------------
+
+// Noiz bidali «bizirik nago» deia. MQTT gabe ez (MQTT gabe aplikazioak ez du ezer kontrolatzen: isiltasuna abisatu behar da);
+// MQTT-rekin lehena berehala, gero LATIDO_TARTEA_MS-ro. Unsigned kenketa: millis()-ek buelta ematen duenean ere zuzena.
+bool latidoa_behar_da(uint32_t orain_ms, uint32_t azken_ms, bool behin_bidalia, bool mqtt_ok);
+
+// ---------------------------------------------------------------------------
 // Abisuak (ntfy)
 // ---------------------------------------------------------------------------
 

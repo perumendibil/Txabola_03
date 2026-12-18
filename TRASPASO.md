@@ -8,10 +8,13 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 ## Siguiente paso exacto (2026-12-18, al cortar la sesión)
 
-- **Tarea en curso:** fase 2. El usuario **aprobó** `PLAN-fase2.md` el 2026-12-18. El plan de trabajo está en `PLAN-fase2-tareas.md` (tareas 0 a 11); falta que el usuario lo revise.
-- **Al retomar:**
-  1. Preguntar si el plan de trabajo le vale.
-  2. Empezar por la tarea 0 (`git init`) y la 1 (latido), con la skill `codigo`: un `codigo-escritor` por tarea y Codex al final de cada fase.
+- **Tarea en curso:** fase 2 de `PLAN-fase2-tareas.md`. Fases 0 y 1 terminadas el 2026-12-18:
+  - repositorio git creado (commit inicial `86090e1`);
+  - aviso de «sin señal» (`latidoa_behar_da` en `zaintza`, `latidoa_bidali` en `sarea`, `LATIDO_URL` en `sekretuak.h`, cada 5 min con MQTT conectado), probado en el PC, compilado sin avisos (flash 1 095 626 B) y revisado por Codex.
+- **Al retomar:** las tareas 2 (días) y 3 (sol) a la vez, con dos `codigo-escritor`.
+- **Para el README:** compilar con «Core Debug Level: None»: con Debug o Verbose, `HTTPClient` imprime la URL de ntfy y la de healthchecks.io, que son secretas.
+- **Para el usuario:** en healthchecks.io, crear un check con periodo de 5 min y gracia de 25 min; poner su URL de ping en `LATIDO_URL` de `src/sekretuak.h`; comprobar si puede avisar a ntfy directamente (sin comprobar).
+- **Descartado de Codex (fase 1):** un servidor que manda la cabecera byte a byte podría alargar la llamada más de 60 s. Es el mismo criterio que para ntfy: va por TLS a un servicio conocido, y el watchdog reinicia con el estado guardado.
 - **Archivos tocados hoy:**
   - Firmware: `Txabola_03.ino`, `src/logika/mezuak.*`, `src/logika/zaintza.cpp`, `src/konfigurazioa.h`, `probak/*_proba.cpp`.
   - App: `docs/*` (interfaz nueva, `aurkezpena.mjs`, `sw.js`, `letrak/`, `ikonoak/`).

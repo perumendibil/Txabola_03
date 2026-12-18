@@ -8,3 +8,6 @@ constexpr const char* MQTT_ERABILTZAILEA = "txabola-esp32";
 constexpr const char* MQTT_PASAHITZA = "BETETZEKO";
 // Gaia dakienak abisuak irakurtzen ditu: luzea eta ausazkoa izan behar du (24 karaktere gutxienez).
 constexpr const char* NTFY_GAIA = "BETETZEKO";
+// healthchecks.io-ko «ping URL»: https://hc-ping.com/<uuid>. Sekretua da (nork daki URL-a, «bizirik nago» faltsua bidal dezake).
+// Egiteko: healthchecks.io-n check bat sortu (period 5 min, grace 25 min), ntfy integrazioa gehitu, eta URL-a hemen jarri.
+constexpr const char* LATIDO_URL = "BETETZEKO";

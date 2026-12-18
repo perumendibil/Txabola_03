@@ -167,12 +167,28 @@ static void abisu_probak() {
     EGIAZTATU(!abisua_onartu(&b, gaur_s + 60));
 }
 
+static void latido_probak() {
+    // MQTT gabe ez da bidaltzen, lehena izan arren
+    EGIAZTATU(!latidoa_behar_da(0, 0, false, false));
+    EGIAZTATU(!latidoa_behar_da(LATIDO_TARTEA_MS * 2, 0, true, false));
+    // Lehena MQTT-rekin: berehala
+    EGIAZTATU(latidoa_behar_da(1000, 0, false, true));
+    // Tartea: 299 999 ms ez, 300 000 ms bai
+    EGIAZTATU(!latidoa_behar_da(299999, 0, true, true));
+    EGIAZTATU(latidoa_behar_da(300000, 0, true, true));
+    // millis() buelta ematen duenean (2^32 = 4 294 967 296). Planeko zenbakiek (4 294 900 000 -> 200 000)
+    // 267 296 ms ematen dute, 300 000 baino gutxiago: false. Hurrengoak 367 296 ms: true.
+    EGIAZTATU(!latidoa_behar_da(200000, 4294900000u, true, true));
+    EGIAZTATU(latidoa_behar_da(200000, 4294800000u, true, true));
+}
+
 int main() {
     eten_probak();
     saiakera_probak();
     berrabiarazte_probak();
     erregistro_probak();
     abisu_probak();
+    latido_probak();
     printf("zaintza_proba: ondo\n");
     return 0;
 }

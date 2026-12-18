@@ -123,3 +123,8 @@ bool abisua_onartu(AbisuKontua* a, int64_t orain_s) {
     a->kopurua++;
     return true;
 }
+
+bool latidoa_behar_da(uint32_t orain_ms, uint32_t azken_ms, bool behin_bidalia, bool mqtt_ok) {
+    if (!mqtt_ok) { return false; }
+    return !behin_bidalia || (orain_ms - azken_ms) >= LATIDO_TARTEA_MS;
+}

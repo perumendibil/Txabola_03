@@ -63,7 +63,7 @@
   - el primero con MQTT → `true`;
   - a 299 999 ms → `false`;
   - a 300 000 → `true`;
-  - con `millis()` dando la vuelta (azken 4 294 900 000, orain 200 000) → `true`.
+  - con `millis()` dando la vuelta: azken 4 294 900 000 y orain 200 000 (267 296 ms) → `false`; azken 4 294 800 000 (367 296 ms) → `true`. (Corregido el 2026-12-18: el escritor vio que el caso original daba menos de 300 000 ms.)
 - [ ] Ejecutar: falla (no existe la función).
 - [ ] Escribir `latidoa_behar_da` y ejecutar: pasa.
 - [ ] `latidoa_bidali` en `sarea.cpp`, reutilizando el cliente TLS de ntfy (paquete de raíces del núcleo).

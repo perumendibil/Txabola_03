@@ -41,6 +41,7 @@ constexpr uint32_t NTFY_TCP_MS = NTFY_MAX_MS * 3 / 10;
 constexpr uint32_t NTFY_ERANTZUNA_MS = NTFY_MAX_MS * 3 / 10;
 constexpr uint32_t NTFY_TLS_S = (NTFY_MAX_MS - NTFY_TCP_MS - NTFY_ERANTZUNA_MS) / 1000;
 constexpr size_t NTFY_URL_MAX_BYTE = 160;
+constexpr int HTTPS_BEGIN_HUTS = -1000;      // HTTPClient-en errore-kodeak -1…-11 dira
 
 // ============================================================================
 // Egoera
@@ -258,6 +259,29 @@ bool argitaratu(const char* gaia, const char* edukia, bool atxikia) {
     return true;
 }
 
+// HTTPS deia, ntfy-ren eta latidoaren denbora-aurrekontuarekin. gorputza == nullptr → GET; bestela POST (testua).
+// Emaitza: HTTP kodea, HTTPClient-en errore negatiboa edo HTTPS_BEGIN_HUTS. Blokeatzen du, gehienez ≈ NTFY_MAX_MS.
+// Bezero bat deitze bakoitzeko: amaitzean TLS memoria askatzen da (MQTT-ren TLS-a martxan dago aldi berean).
+static int https_deitu(const char* url, const char* gorputza) {
+    NetworkClientSecure bezeroa;
+    bezeroa.useBuiltinCACertBundle();
+    bezeroa.setHandshakeTimeout(NTFY_TLS_S);
+    HTTPClient http;
+    http.setConnectTimeout(NTFY_TCP_MS);   // TCP; HTTPClient.cpp:1175
+    http.setTimeout(NTFY_ERANTZUNA_MS);    // erantzunaren goiburuen itxaronaldia (HTTPClient.cpp:1363)
+    if (!http.begin(bezeroa, url)) { return HTTPS_BEGIN_HUTS; }
+    int kodea;
+    if (gorputza == nullptr) {
+        kodea = http.GET();
+    } else {
+        http.addHeader("Content-Type", "text/plain; charset=utf-8");
+        // POST-ek uint8_t* ez-konstantea eskatzen du baina ez du idazten.
+        kodea = http.POST(const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(gorputza)), strlen(gorputza));
+    }
+    http.end();
+    return kodea;
+}
+
 bool abisua_bidali(const char* testua) {
     // Gai publiko batean (BETETZEKO) argitaratzeak abisuak edonori erakutsiko lizkioke: ez da bidaltzen.
     if (bete_gabe(NTFY_GAIA)) {
@@ -275,21 +299,11 @@ bool abisua_bidali(const char* testua) {
         return false;
     }
 
-    // Bezero bat deitze bakoitzeko: amaitzean TLS memoria askatzen da (MQTT-ren TLS-a martxan dago aldi berean).
-    NetworkClientSecure bezeroa;
-    bezeroa.useBuiltinCACertBundle();
-    bezeroa.setHandshakeTimeout(NTFY_TLS_S);
-    HTTPClient http;
-    http.setConnectTimeout(NTFY_TCP_MS);   // TCP; HTTPClient.cpp:1175
-    http.setTimeout(NTFY_ERANTZUNA_MS);    // erantzunaren goiburuen itxaronaldia (HTTPClient.cpp:1363)
-    if (!http.begin(bezeroa, url)) {
+    const int kodea = https_deitu(url, testua);
+    if (kodea == HTTPS_BEGIN_HUTS) {
         Serial.println("ntfy: HTTPClient.begin huts egin du (URL okerra). NTFY_URL begiratu.");
         return false;
     }
-    http.addHeader("Content-Type", "text/plain; charset=utf-8");
-    // POST-ek uint8_t* ez-konstantea eskatzen du baina ez du idazten.
-    const int kodea = http.POST(const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(testua)), strlen(testua));
-    http.end();
 
     if (kodea >= 200 && kodea < 300) { return true; }
     if (kodea < 0) {
@@ -297,6 +311,33 @@ bool abisua_bidali(const char* testua) {
                       kodea, HTTPClient::errorToString(kodea).c_str(), (unsigned)NTFY_MAX_MS);
     } else {
         Serial.printf("ntfy: HTTP %d (2xx espero zen). 4xx: NTFY_GAIA/URL begiratu.\n", kodea);
+    }
+    return false;
+}
+
+bool latidoa_bidali() {
+    // URL-a sekretua da: ez da inoiz serieratzen. Falta bada, ez da saretik ezer ukitzen (abiarazteko behin esaten da).
+    if (bete_gabe(LATIDO_URL)) {
+        static bool esanda = false;
+        if (!esanda) {
+            esanda = true;
+            Serial.println("Latidoa: LATIDO_URL (sekretuak.h) BETETZEKO dago; «seinalerik ez» abisua ez dago aktibo.");
+        }
+        return false;
+    }
+    if (!wifi_konektatuta()) {
+        Serial.println("Latidoa: wifirik ez; ez da bidaltzen.");
+        return false;
+    }
+    const int kodea = https_deitu(LATIDO_URL, nullptr);
+    if (kodea >= 200 && kodea < 300) { return true; }
+    if (kodea == HTTPS_BEGIN_HUTS) {
+        Serial.println("Latidoa: HTTPClient.begin huts egin du (URL okerra). LATIDO_URL begiratu sekretuak.h-n.");
+    } else if (kodea < 0) {
+        Serial.printf("Latidoa: huts egin du (%d: %s). Ziurrenik TLS edo denbora-muga (%u ms).\n",
+                      kodea, HTTPClient::errorToString(kodea).c_str(), (unsigned)NTFY_MAX_MS);
+    } else {
+        Serial.printf("Latidoa: HTTP %d (2xx espero zen). LATIDO_URL begiratu.\n", kodea);
     }
     return false;
 }

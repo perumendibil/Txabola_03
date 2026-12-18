@@ -41,6 +41,10 @@ bool argitaratu(const char* gaia, const char* edukia, bool atxikia);
 // POST HTTPS ntfy-ra, gehienez ≈ NTFY_MAX_MS. true = 2xx. Blokeatzen du.
 bool abisua_bidali(const char* testua);
 
+// GET HTTPS healthchecks.io-ra (LATIDO_URL), ntfy-ren denbora-aurrekontuarekin. true = 2xx. false = wifirik ez,
+// LATIDO_URL BETETZEKO dago (saretik ezer ukitu gabe) edo huts egin du. Blokeatzen du. URL-a ez da serieratzen.
+bool latidoa_bidali();
+
 int32_t rssi_dBm();          // 0 = wifirik ez (konektatuta RSSI beti negatiboa da)
 int64_t ordua_utc_s();       // -1 = ordurik ez (ORDU_BALIOZKO_MIN_S baino lehenagokoa)
 int64_t azken_ntp_s();       // azken NTP sinkronizazio zuzenaren UTC segundoak; -1 = ez da bat ere izan abiarazte honetan

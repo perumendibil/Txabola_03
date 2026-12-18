@@ -87,6 +87,8 @@ static uint32_t azken_egoera_ms = 0;
 static bool mqtt_zegoen = false;
 static bool ordua_zegoen = false;              // abiarazte honetan ordua baliozkoa izan den (ikus ORDUA_LORTUA)
 static bool watchdog_aktibo = false;
+static uint32_t latidoa_azken_ms = 0;          // latidoa_bidali() azken deiaren unea (huts egin badu ere)
+static bool latidoa_behin_bidalia = false;     // abiarazte honetan latido-deirik egin den
 
 // Errele bakoitzaren azken saiakera: rele_ezarri() blokeatuta badago (< 2 s), ez da sekula bukle bakoitzean saiatzen,
 // bestela serie-mezua milaka aldiz idatziko litzateke.
@@ -618,6 +620,16 @@ static void sarea_kudeatu(int64_t orain_s) {
     }
 
     gorde_gabekoak_gorde();
+
+    // Latidoa abisuak baino lehen: «seinalerik ez» abisua ntfy-ren menpe ez dagoen bidea da. Bukleko eragiketa motel bakarra.
+    // Huts egiten badu ere ez da berriz saiatzen hurrengo tarterarte (bestela sarea hautsita dagoenean bukle guztia blokeatuko luke).
+    if (!eragiketa_motela_egina && latidoa_behar_da(millis(), latidoa_azken_ms, latidoa_behin_bidalia, mqtt_konektatuta())) {
+        latidoa_bidali();
+        eragiketa_motela_egina = true;
+        watchdog_elikatu();
+        latidoa_azken_ms = millis();
+        latidoa_behin_bidalia = true;
+    }
 
     abisuak_bidali(eragiketa_motela_egina);
 }
