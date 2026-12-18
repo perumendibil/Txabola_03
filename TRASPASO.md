@@ -6,38 +6,38 @@
 
 Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigurazioa.h`, `src/sekretuak_adibidea.h`, `.gitignore` y los ejemplos del contrato en `probak/datuak/`. El plan tiene una sección nueva, «Añadido al cerrar el paso 1», aprobada por el usuario. Paso 2 terminado (2026-12-17): `src/logika/` (ordutegia, mezuak, zaintza) y `docs/logika.mjs`, escritos por dos `codigo-escritor`, probados y revisados por Codex. Paso 3 terminado (2026-12-17): `src/plaka/releak`, `biltegia` y `sarea`, escritos por tres `codigo-escritor`, compilados juntos y revisados por Codex. Pasos 4 y 5 terminados (2026-12-18): `Txabola_03.ino` (el firmware compila entero) y `docs/sarea.mjs` con el ESP32 de mentira y un broker MQTT local para probar sin EMQX; revisados por Codex. Fase 5 (2026-12-18): interfaz de la app hecha con `web-premium` (dos rondas de `web-revisor`: 3,7 y 3,9 sobre 5, sin vetos; la versión final, con 5 retoques más, no está puntuada) y revisada por Codex; `codigo-revisor` en modo «seguridad» revisó el firmware y el usuario aprobó sus tres arreglos, ya aplicados (2026-12-18). El usuario pidió el 2026-12-17 no limitarse por el coste. `C:\Workspace\ESP32\Txabola_02` (la versión con RemoteXY) queda intacta, solo como referencia: **tiene contraseñas escritas en el código y no se copia nada de ella al repositorio**.
 
-## Siguiente paso exacto (2026-12-18, al cortar la sesión)
+## Siguiente paso exacto (para la conversación del 2026-12-19)
 
-- **Fase 2 del proyecto TERMINADA (2026-12-18)**, las 4 fases de `PLAN-fase2-tareas.md`:
-  - firmware: días, sol, horas de luz, temporizador, contrato v2, NVS v2 y aviso de «sin señal»;
-  - app: `logika.mjs` v2, simulador v2 e interfaz (temporizador «Denbora batez» con el aviso del pastor, selector «Franjak / Argi orduak», botones de día, regla con las ventanas de hoy y el tramo del temporizador).
-  - `README.md` escrito.
-- **Comprobado:**
-  - 5 pruebas C++ del PC; 56 de la app (`logika` y `aurkezpena`) y 30 de red y simulador (`sarea`);
-  - compila sin avisos (flash 85 %, RAM 18 %);
-  - `verificar.js`: 0 vetos y 0 avisos;
-  - de punta a punta en Chromium contra el broker local y el simulador: temporizador del pastor con su aviso, horario con días, modo horas de luz y vista previa.
-  - `web-revisor` (fase 4): 3,9 sobre 5, sin vetos. Se aplicaron 4 de sus 5 arreglos; la versión final no está puntuada.
-- **Arreglos tras Codex (fase 4):**
-  - un temporizador viejo ya no confirma uno nuevo (`aurreko_amaiera_s`);
-  - horas, día de la semana y raya de «ahora» en la hora de la txabola (Europe/Madrid), no en la del móvil;
-  - la hora del aviso «Kontuz» se calcula con el reloj del ESP32 (la diferencia se mide solo con estados en directo; con retenidos se usa el reloj del móvil);
-  - en la vista previa del modo horas de luz no se dibuja una ventana que solo el ESP32 sabe calcular.
-  - El ajuste del reloj, hecho después, no pasó por Codex (una sola pasada).
-- **Siguiente paso:**
-  1. El usuario: EMQX (cuenta, dos usuarios y permisos) y `src/sekretuak.h` (healthchecks.io ya está listo, ver abajo).
-  2. Grabar y hacer P1–P5 y las pruebas del temporizador de más abajo, **con el energizador desconectado**.
-  3. `codigo-arquitecto` nuevo para revisar que todo encaja, y publicar en GitHub (repositorio público, `docs/` en Pages; antes, `git push` lo autoriza el usuario).
-- **Detalle menor pendiente:** el `erregistroa.json` de ejemplo trae `iraupena_s: 3600` en `tenporizadorea_amaitu`, pero el firmware y el simulador escriben 0 al acabar. Solo afecta al ejemplo.
-- **Para el README:** compilar con «Core Debug Level: None»: con Debug o Verbose, `HTTPClient` imprime la URL de ntfy y la de healthchecks.io, que son secretas.
-- **healthchecks.io configurado por el usuario (2026-12-18):** check «Txabola» con periodo de 5 min, gracia de 25 min y descripción en euskera; integración con ntfy en el tema secreto del usuario, con prioridad alta para «down». **Comprobado:** el aviso de prueba llegó al iPhone. Falta poner la URL de ping en `LATIDO_URL` y el mismo tema en `NTFY_GAIA` de `src/sekretuak.h`, mejor al final de la fase 2, cuando `sekretuak_adibidea.h` tenga todos los campos.
-- **Descartado de Codex (fase 1):** un servidor que manda la cabecera byte a byte podría alargar la llamada más de 60 s. Es el mismo criterio que para ntfy: va por TLS a un servicio conocido, y el watchdog reinicia con el estado guardado.
-- **Archivos tocados hoy:**
-  - Firmware: `Txabola_03.ino`, `src/logika/mezuak.*`, `src/logika/zaintza.cpp`, `src/konfigurazioa.h`, `probak/*_proba.cpp`.
-  - App: `docs/*` (interfaz nueva, `aurkezpena.mjs`, `sw.js`, `letrak/`, `ikonoak/`).
-  - Pruebas: `probak/esp32_simulatua.*`, `probak/broker_lokala.mjs`, `probak/*.test.mjs`.
-  - Documentos y configuración: `PLAN.md`, `PLAN-fase2.md`, `.gitignore`, `.impeccable/config.json`.
-- **Procesos que dejé encendidos:** el broker local (8083) y `python -m http.server 8000`. Si se reinicia el PC, se pierden: los comandos para arrancarlos están en «Cómo retomar».
+**Dónde estamos:** el firmware y la app de las fases 1 y 2 están hechos, probados en el PC y en git (`main`). EMQX ya está creado y comprobado desde el PC, y `src/sekretuak.h` está relleno (fuera de git). **Mañana toca el paso 2: grabar la placa y las pruebas en ella.** El usuario lo hace por la mañana.
+
+**Seguridad: en todas las pruebas, el energizador DESCONECTADO del relé** (en su lugar, una lámpara o nada).
+
+1. **Grabar** (el ESP32 por USB):
+   - Ver el puerto con `arduino-cli board list` (p. ej. `COM3`).
+   - **Primera vez, para P1** (memoria vacía, primer arranque):
+     ```
+     "C:\Users\VICTUS\AppData\Local\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe" --config-file "C:\Users\VICTUS\.arduinoIDE\arduino-cli.yaml" compile --upload -p COM3 --fqbn esp32:esp32:esp32 --board-options EraseFlash=all,DebugLevel=none "C:\Workspace\ESP32\Txabola_03"
+     ```
+   - Después, para grabar sin borrar, igual pero con `EraseFlash=none`.
+   - Puerto serie: `arduino-cli monitor -p COM3 -c baudrate=115200`. Lo abre Claude y lee la salida.
+2. **P1:** primer arranque con la NVS vacía.
+   - Por el serie: `NVS HUTSIK` en los dos relés; el pastor queda encendido y la luz apagada (lámpara o clic).
+   - Avisos en el móvil (ntfy): «Txabola abiarazi da: … Pastorea: piztuta» y «… egoera lehenetsian».
+   - Después, pulsar EN: ¿hace clic el relé del pastor (GPIO2)? Si lo hace, decide el usuario.
+   - Mirar también por el serie que `esp_task_wdt_reconfigure` va bien (que no salga «watchdog-a ezin da»).
+3. **P2:** la hora local del serie, comparada con la del móvil; `azken NTP`. Al poner el modo horas de luz, por el serie sale `eguzkia_kalkulatu: N us`: apuntarlo.
+4. **P3:** cambiar los dos relés desde la app (sin publicar aún: servir `docs/` con `python -m http.server 8000 --bind 127.0.0.1` y abrir `http://127.0.0.1:8000/docs/index.html`, que ya usa EMQX real; usuario `txabola-familia`). Desenchufar 10 s → vuelven como estaban.
+5. **P4:** apagar el router: el horario se cumple; a los 30 min se reinicia y la hora sigue valiendo. Además, a los 30 min llega el aviso de healthchecks.io.
+6. **P5:** una orden con hora de hace 5 min → rechazada en `erantzuna`. Hay que mandarla a mano; Claude prepara un script con `docs/sarea.mjs` como `scratchpad/emqx_proba.mjs`.
+7. Luego, las 5 pruebas del temporizador (más abajo).
+8. Solo después, y con el estado guardado que se quiera, se conecta el energizador.
+
+**Después de las pruebas:**
+- un `codigo-arquitecto` nuevo para revisar que todo encaja;
+- publicar en GitHub (repositorio público, `docs/` en Pages). El `git push` lo autoriza el usuario.
+- Datos para la app: usuario `txabola-familia`; la contraseña la tiene el usuario.
+
+**No hay procesos encendidos** (broker local y servidor web parados el 2026-12-18).
 
 ## Siguiente paso
 

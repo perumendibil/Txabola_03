@@ -112,7 +112,7 @@ constexpr int64_t ORDU_BALIOZKO_MIN_S = 1767225600;
 // ============================================================================
 
 // EMQX kontsolatik hartzeko (Deployment → Overview). Ataka ohikoa, egiaztatu gabe.
-constexpr const char* MQTT_ZERBITZARIA = "BETETZEKO.emqxsl.com";
+constexpr const char* MQTT_ZERBITZARIA = "g061f623.aka.eu-central-1.emqxsl.com";   // EMQX Serverless (eu-central-1); sekretua ez: app-ak ere behar du
 constexpr uint16_t MQTT_ATAKA = 8883;
 constexpr const char* MQTT_BEZERO_ID = "txabola-esp32";
 constexpr const char* NTP_ZERBITZARIA_1 = "pool.ntp.org";

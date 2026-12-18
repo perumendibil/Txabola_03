@@ -8,7 +8,7 @@ import {
 
 // EMQX Serverless-en kontua oraindik ez dago sortuta. Sortzean, kontsolan «Connection address» eta WSS portua
 // begiratu (normalean 8084 eta bidea /mqtt) eta hemen jarri. URLa ez da sekretua (erabiltzailea eta pasahitza bai).
-export const BROKER_URL = "wss://BETETZEKO.emqxsl.com:8084/mqtt";
+export const BROKER_URL = "wss://g061f623.aka.eu-central-1.emqxsl.com:8084/mqtt";
 
 const BIRKONEXIO_TARTEA_MS = 5000; // sarea bueltatzean 5 s-ko barruan saiatzen da berriro
 const KONEXIO_MUGA_MS = 10000; // CONNACK ez bada iristen 10 s-tan, saiakera hori bertan behera
