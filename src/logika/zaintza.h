@@ -10,7 +10,8 @@
 // Erregistroa
 // ---------------------------------------------------------------------------
 
-enum class GertaeraMota : uint8_t { ABIARAZTEA, WIFI_ETENA, MQTT_ETENA, ORDUA_LORTUA, LEHENETSIA, BILTEGI_ERROREA };
+enum class GertaeraMota : uint8_t { ABIARAZTEA, WIFI_ETENA, MQTT_ETENA, ORDUA_LORTUA, LEHENETSIA, BILTEGI_ERROREA,
+                                 TENPORIZADOREA_HASI, TENPORIZADOREA_AMAITU };   // xehetasuna = errele-indizea, iraupena_s = iraupena
 
 struct Gertaera {
     int64_t ordua_s;       // UTC; -1 = ezezaguna (ordua lortzean zuzentzen da)

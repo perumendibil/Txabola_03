@@ -19,6 +19,9 @@ struct ReleDeskribapena {
     const char* izena;        // App-ean ikusten dena, ≤ IZEN_MAX_BYTE byte, " eta \ gabe (JSON-ean doa).
     uint8_t pina;
     bool lehenetsia_piztuta;  // NVS-n balio baliozkorik ez dagoenean: lehen abiaraztea edo memoria irakurgaitza.
+    // true: «itzali denbora batez» bat amaitzean errelea berriz piztuko bada, ntfy bidezko abisuak bidaltzen dira
+    // (5 min lehenago eta piztean). Pastorean bai (hesiak berriz korrontea izango du); argian ez. PLAN-fase2.md, 4. puntua.
+    bool abisatu_berriz_piztean;
 };
 
 // Txabola_02-tik ondorioztatua (HIGH = piztuta), muntaian egiaztatu gabe.
@@ -31,8 +34,8 @@ constexpr uint8_t OILOARGI_PINA = 4;
 
 constexpr ReleDeskribapena RELEAK[] = {
     // Pastorea lehenetsita piztuta: animaliek ihes ez egiteko (erabiltzailearen erabakia, 2026-12-17).
-    {"pastor",   "Pastorea",   PASTOR_PINA,   true},
-    {"oiloargi", "Oilo argia", OILOARGI_PINA, false},
+    {"pastor",   "Pastorea",   PASTOR_PINA,   true,  true},
+    {"oiloargi", "Oilo argia", OILOARGI_PINA, false, false},
 };
 constexpr uint8_t RELE_KOPURUA = sizeof(RELEAK) / sizeof(RELEAK[0]);
 
@@ -63,11 +66,13 @@ constexpr size_t RELE_ID_MAX_BYTE = 12;    // NVS gakoak 15 byte gehienez
 constexpr size_t IZEN_MAX_BYTE = 24;
 constexpr size_t UNITATE_MAX_BYTE = 8;
 
-constexpr int32_t JSON_BERTSIOA = 1;       // egoera, erregistroa eta erantzuna; app-ak beste bat ukatzen du
-constexpr size_t MEZU_MAX_BYTE = 4608;     // kasu txarrena: erregistroa ≈ 4 200 byte, + % 10
+constexpr int32_t JSON_BERTSIOA = 2;       // egoera, erregistroa eta erantzuna; app-ak beste bat ukatzen du
+constexpr size_t MEZU_MAX_BYTE = 7680;     // kasu txarrena: egoera v2 = 6980 byte (8 errele, 4 tarte egunekin, 8 «gaur» leiho, tenporizadorea), + % 10
 constexpr size_t GAI_MAX_BYTE = 48;        // gairik luzeena: txabola/agindua/<12 byte>/ordutegia = 38
 constexpr size_t MQTT_BUFFER_BYTE = MEZU_MAX_BYTE + GAI_MAX_BYTE + 7;   // + goiburua (5) + gaiaren luzera (2)
-constexpr size_t AGINDU_MAX_BYTE = 64;     // agindurik luzeena 60 byte da (4 tarte)
+constexpr size_t AGINDU_MAX_BYTE = 128;    // agindurik luzeena 92 byte da (4 tarte egunekin); 128 = tarte-egitura gehiago sartzeko tartea
+constexpr uint32_t TENPORIZADORE_MIN_S = 60;       // tenporizadorearen iraupena: 1 min .. 24 h (PLAN-fase2.md, 2. puntua)
+constexpr uint32_t TENPORIZADORE_MAX_S = 86400;
 constexpr uint8_t AGINDU_ILARA_LUZERA = 4; // MQTT deiak aginduak hemen uzten ditu; bukleak hustu
 constexpr uint8_t ERREGISTRO_LUZERA = 30;  // gertaera kopurua eraztunean (NVS-n eta MQTT-n)
 

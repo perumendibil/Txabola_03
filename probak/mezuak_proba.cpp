@@ -1,8 +1,8 @@
 // mezuak_proba.cpp — src/logika/mezuak.cpp-ren proba, ordenagailuan (plakarik gabe).
 // probak/datuak/ fitxategiak irakurtzen ditu: Txabola_03/ karpetatik exekutatu behar da.
 //
-// Konpilatu eta exekutatu (Txabola_03/ karpetatik):
-//   C:\mingw64\bin\g++.exe -std=c++17 -Wall -Wextra -Werror -I src src/logika/mezuak.cpp src/logika/zaintza.cpp src/logika/ordutegia.cpp probak/mezuak_proba.cpp -o probak/mezuak_proba.exe
+// Konpilatu eta exekutatu (Txabola_03/ karpetatik; tenporizadorea.h egitura hutsa da, tenporizadorea.cpp ez da behar):
+//   C:\mingw64\bin\g++.exe -std=c++17 -Wall -Wextra -Werror -I src src/logika/mezuak.cpp src/logika/zaintza.cpp src/logika/ordutegia.cpp src/logika/eguzkia.cpp probak/mezuak_proba.cpp -o probak/mezuak_proba.exe
 //   probak/mezuak_proba.exe
 #include <inttypes.h>
 #include <math.h>
@@ -36,8 +36,8 @@ static size_t fitxategia_irakurri(const char* bidea, char* bufferra) {
     return n;
 }
 
-static Tartea t(int piztu_ordua, int piztu_min, int itzali_ordua, int itzali_min) {
-    return Tartea{static_cast<uint16_t>(piztu_ordua * 60 + piztu_min), static_cast<uint16_t>(itzali_ordua * 60 + itzali_min)};
+static Tartea t(int piztu_ordua, int piztu_min, int itzali_ordua, int itzali_min, uint8_t egunak = EGUN_GUZTIAK) {
+    return Tartea{static_cast<uint16_t>(piztu_ordua * 60 + piztu_min), static_cast<uint16_t>(itzali_ordua * 60 + itzali_min), egunak};
 }
 
 // Kontratuko adibidea: probak/datuak/egoera.json
@@ -47,15 +47,27 @@ static EgoeraDatuak adibideko_egoera() {
     d.rele_kopurua = RELE_KOPURUA;
     d.sentsoreak = SENTSOREAK;
     d.sentsore_kopurua = SENTSORE_KOPURUA;
-    d.piztuta[0] = true;
+    // Pastorea: tenporizadore bat «itzalita 1 ordu, gero piztuta»; franjak egunekin (L-V, S-I, egunero).
+    d.piztuta[0] = false;
     d.ordutegiak[0].gaituta = true;
-    d.ordutegiak[0].kopurua = 2;
-    d.ordutegiak[0].tarteak[0] = t(7, 0, 9, 0);
-    d.ordutegiak[0].tarteak[1] = t(18, 0, 21, 30);
+    d.ordutegiak[0].kopurua = 3;
+    d.ordutegiak[0].tarteak[0] = t(7, 0, 9, 0, 0x1F);
+    d.ordutegiak[0].tarteak[1] = t(9, 0, 11, 0, 0x60);
+    d.ordutegiak[0].tarteak[2] = t(18, 0, 21, 30);
+    d.gaur[0][0] = t(7, 0, 9, 0);      // ostirala: 09:00-11:00 ez da gaurkoa
+    d.gaur[0][1] = t(18, 0, 21, 30);
+    d.gaur_kopurua[0] = 2;
+    d.tenporizadoreak[0].aktiboa = true;
+    d.tenporizadoreak[0].amaiera_s = 1797503600;
+    d.tenporizadoreak[0].piztuta = false;
+    d.ondoren[0] = true;
+    // Oilo argia: argi orduen modua.
     d.piztuta[1] = false;
-    d.ordutegiak[1].gaituta = false;
-    d.ordutegiak[1].kopurua = 1;
-    d.ordutegiak[1].tarteak[0] = t(22, 0, 6, 0);
+    d.ordutegiak[1].gaituta = true;
+    d.ordutegiak[1].mota = OrdutegiMota::ARGIA;
+    d.ordutegiak[1].argi_orduak_min = 15 * 60;
+    d.gaur[1][0] = t(2, 45, 8, 27);
+    d.gaur_kopurua[1] = 1;
     d.balioak[0] = -78.0f;
     d.ordua_s = 1797500000;
     d.ntp_s = 1797496400;
@@ -117,7 +129,7 @@ static void egoera_kasu_txarra_proba() {
     for (uint8_t k = 0; k < RELE_MAX; k++) {
         memset(ids[k], 'a', RELE_ID_MAX_BYTE);
         memset(izenak[k], 'N', IZEN_MAX_BYTE);
-        releak[k] = ReleDeskribapena{ids[k], izenak[k], 2, true};
+        releak[k] = ReleDeskribapena{ids[k], izenak[k], 2, true, false};   // abisatu_berriz_piztean=false: «false» luzeena
         memset(sids[k], 'b', RELE_ID_MAX_BYTE);
         memset(sizenak[k], 'S', IZEN_MAX_BYTE);
         memset(unitateak[k], 'u', UNITATE_MAX_BYTE);
@@ -133,6 +145,12 @@ static void egoera_kasu_txarra_proba() {
         d.ordutegiak[k].gaituta = false;
         d.ordutegiak[k].kopurua = ORDUTEGI_TARTE_MAX;
         for (uint8_t j = 0; j < ORDUTEGI_TARTE_MAX; j++) { d.ordutegiak[k].tarteak[j] = t(23, 59, 23, 59); }
+        for (uint8_t j = 0; j < GAUR_LEIHO_MAX; j++) { d.gaur[k][j] = t(23, 59, 23, 59); }
+        d.gaur_kopurua[k] = GAUR_LEIHO_MAX;
+        d.tenporizadoreak[k].aktiboa = true;
+        d.tenporizadoreak[k].amaiera_s = INT64_MAX;
+        d.tenporizadoreak[k].piztuta = false;   // «false» luzeena da
+        d.ondoren[k] = false;
         d.balioak[k] = -12345.678f;   // 10 karaktere: «-12345.678»
     }
     d.ordua_s = INT64_MAX;
@@ -140,11 +158,12 @@ static void egoera_kasu_txarra_proba() {
     d.piztuta_s = UINT32_MAX;
     d.eten_laburrak = UINT16_MAX;
     d.biltegi_errorea = true;
-    static char bufferra[MEZU_MAX_BYTE];
+    static char bufferra[4 * MEZU_MAX_BYTE];   // MEZU_MAX_BYTE baino handiagoa: gainditzen bada, neurria ikusteko (eta gero huts egiteko)
     size_t n = egoera_json_idatzi(bufferra, sizeof(bufferra), d);
     printf("kasu txarra, egoera: %zu byte (MEZU_MAX_BYTE = %zu)\n", n, MEZU_MAX_BYTE);
     EGIAZTATU(n > 0 && n <= MEZU_MAX_BYTE);
-    EGIAZTATU(strstr(bufferra, "\"balioa\":-12345.678,") != nullptr);   // null izan gabe sartu da
+    EGIAZTATU(strstr(bufferra, "\"balioa\":-12345.678,") != nullptr);
+    EGIAZTATU(strstr(bufferra, "\"amaiera_s\":9223372036854775807,") != nullptr);   // temporizadorea sartu da   // null izan gabe sartu da
 }
 
 static Gertaera gertaera(int64_t ordua_s, uint32_t abiaraztea, uint32_t piztuta_s, GertaeraMota mota, int16_t xehetasuna,
@@ -169,6 +188,8 @@ static void erregistroa_probak() {
     erregistroa_gehitu(&e, gertaera(-1, 2, 0, GertaeraMota::BILTEGI_ERROREA, 0, 0));
     erregistroa_gehitu(&e, gertaera(1797482000, 3, 0, GertaeraMota::ABIARAZTEA, 6, 0));
     erregistroa_gehitu(&e, gertaera(1797482005, 3, 5, GertaeraMota::ORDUA_LORTUA, 0, 0));
+    erregistroa_gehitu(&e, gertaera(1797490000, 3, 8000, GertaeraMota::TENPORIZADOREA_HASI, 0, 3600));
+    erregistroa_gehitu(&e, gertaera(1797493600, 3, 11600, GertaeraMota::TENPORIZADOREA_AMAITU, 0, 3600));
 
     size_t n = erregistroa_json_idatzi(bufferra, sizeof(bufferra), e);
     EGIAZTATU(n == n_fitxategia);
@@ -181,14 +202,14 @@ static void erregistroa_probak() {
     // Hutsik
     Erregistroa hutsa = {};
     EGIAZTATU(erregistroa_json_idatzi(bufferra, sizeof(bufferra), hutsa) > 0);
-    EGIAZTATU(strcmp(bufferra, "{\"bertsioa\":1,\"gertaerak\":[]}") == 0);
+    EGIAZTATU(strcmp(bufferra, "{\"bertsioa\":2,\"gertaerak\":[]}") == 0);
 
     // Kasu txarra: 30 gertaera, zenbaki guztiak maximoan
     Erregistroa gehiena = {};
     for (uint8_t k = 0; k < ERREGISTRO_LUZERA; k++) {
-        erregistroa_gehitu(&gehiena, gertaera(INT64_MAX, UINT32_MAX, UINT32_MAX, GertaeraMota::BILTEGI_ERROREA, INT16_MIN, UINT32_MAX));
+        erregistroa_gehitu(&gehiena, gertaera(INT64_MAX, UINT32_MAX, UINT32_MAX, GertaeraMota::TENPORIZADOREA_AMAITU, INT16_MIN, UINT32_MAX));   // izen luzeena
     }
-    static char handia[MEZU_MAX_BYTE];
+    static char handia[4 * MEZU_MAX_BYTE];   // egoeraren proban bezala: neurria ikusteko
     size_t n_handia = erregistroa_json_idatzi(handia, sizeof(handia), gehiena);
     printf("kasu txarra, erregistroa: %zu byte (MEZU_MAX_BYTE = %zu)\n", n_handia, MEZU_MAX_BYTE);
     EGIAZTATU(n_handia > 0 && n_handia <= MEZU_MAX_BYTE);
@@ -266,6 +287,9 @@ static void aginduak_probak() {
     EGIAZTATU(a.mota == AginduMota::ORDUTEGIA && a.ordutegia.gaituta && a.ordutegia.kopurua == 4);
     EGIAZTATU(a.ordutegia.tarteak[0].piztu_min == 420 && a.ordutegia.tarteak[0].itzali_min == 540);
     EGIAZTATU(a.ordutegia.tarteak[3].piztu_min == 1320 && a.ordutegia.tarteak[3].itzali_min == 360);
+    // Lehen faseko agindua («/» gabe) egun guztietarako da, FRANJAK moduan, tenporizadorerik gabe (PLAN-fase2-tareas «lo que más puede fallar» 2)
+    for (uint8_t k = 0; k < 4; k++) { EGIAZTATU(a.ordutegia.tarteak[k].egunak == EGUN_GUZTIAK); }
+    EGIAZTATU(a.ordutegia.mota == OrdutegiMota::FRANJAK && a.iraupena_s == 0);
 
     // 0 tarte
     EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "0 1797500000", ORAIN_S, &a) == AginduErrorea::ONDO);
@@ -285,14 +309,17 @@ static void aginduak_probak() {
     EGIAZTATU(irakurri("txabola/agindua/pasto/egoera", "1 1797500000", ORAIN_S, &a) == AginduErrorea::RELE_EZEZAGUNA);
     EGIAZTATU(irakurri("txabola/agindua//egoera", "1 1797500000", ORAIN_S, &a) == AginduErrorea::RELE_EZEZAGUNA);
 
-    // Luzera: 64 byte irakurtzen da, 65 ez (EDUKI_OKERRA irakurri gabe)
-    char hirurogeita_lau[AGINDU_MAX_BYTE + 2];
-    snprintf(hirurogeita_lau, sizeof(hirurogeita_lau), "1 12345678901234 01:00-02:00 03:00-04:00 05:00-06:00 07:00-08:00");
-    EGIAZTATU(strlen(hirurogeita_lau) == AGINDU_MAX_BYTE);
-    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, hirurogeita_lau, 12345678901234LL, &a) == AginduErrorea::ONDO);
-    snprintf(hirurogeita_lau, sizeof(hirurogeita_lau), "1 123456789012345 01:00-02:00 03:00-04:00 05:00-06:00 07:00-08:00");
-    EGIAZTATU(strlen(hirurogeita_lau) == AGINDU_MAX_BYTE + 1);
-    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, hirurogeita_lau, -1, &a) == AginduErrorea::EDUKI_OKERRA);
+    // Luzera: 128 byte irakurtzen da, 129 ez (EDUKI_OKERRA irakurri gabe). Denbora-zigilua zeroz betetzen da luzera lortzeko.
+    char muga[AGINDU_MAX_BYTE + 2];
+    const char* tarteak_egunekin = " 01:00-02:00/1111111 03:00-04:00/1111111 05:00-06:00/1111111 07:00-08:00/1111111";   // 80 byte
+    for (size_t luzera = AGINDU_MAX_BYTE; luzera <= AGINDU_MAX_BYTE + 1; luzera++) {
+        const size_t zeroak = luzera - 2 - 10 - strlen(tarteak_egunekin);
+        snprintf(muga, sizeof(muga), "1 %.*s1797500000%s", static_cast<int>(zeroak), "000000000000000000000000000000000000000000000000",
+                 tarteak_egunekin);
+        EGIAZTATU(strlen(muga) == luzera);
+        EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, muga, ORAIN_S, &a) ==
+                  (luzera == AGINDU_MAX_BYTE ? AginduErrorea::ONDO : AginduErrorea::EDUKI_OKERRA));
+    }
     EGIAZTATU(agindua_irakurri(GAIA_PASTOR_EGOERA, "1 1", 0, RELEAK, RELE_KOPURUA, -1, &a) == AginduErrorea::EDUKI_OKERRA);
     EGIAZTATU(agindua_irakurri(GAIA_PASTOR_EGOERA, nullptr, 3, RELEAK, RELE_KOPURUA, -1, &a) == AginduErrorea::EDUKI_OKERRA);
 
@@ -349,31 +376,138 @@ static void aginduak_probak() {
     EGIAZTATU(sentinela.rele_indizea == 77);
 }
 
+static void aginduak_v2_probak() {
+    Agindua a = {};
+    static char fitxategia[FITXATEGI_MAX_BYTE];
+
+    // Fitxategiko adibidea: 4 tarte egunekin, 92 byte
+    fitxategia_irakurri("probak/datuak/agindua_ordutegia_v2.txt", fitxategia);
+    EGIAZTATU(strlen(fitxategia) == 92);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, fitxategia, ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(a.mota == AginduMota::ORDUTEGIA && a.ordutegia.gaituta && a.ordutegia.kopurua == 4 && a.iraupena_s == 0);
+    EGIAZTATU(a.ordutegia.mota == OrdutegiMota::FRANJAK);
+    EGIAZTATU(a.ordutegia.tarteak[0].egunak == 0x1F && a.ordutegia.tarteak[1].egunak == 0x60);   // astelehena = 0. bita
+    EGIAZTATU(a.ordutegia.tarteak[2].egunak == EGUN_GUZTIAK && a.ordutegia.tarteak[3].egunak == 0x40);
+    EGIAZTATU(a.ordutegia.tarteak[3].piztu_min == 1320 && a.ordutegia.tarteak[3].itzali_min == 360);
+
+    // «/» gabe = egun guztiak; «/» batekin, 7 zifra 0/1
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 07:00-09:00", ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(a.ordutegia.tarteak[0].egunak == EGUN_GUZTIAK);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 07:00-09:00/1000000", ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(a.ordutegia.tarteak[0].egunak == 0x01);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 07:00-09:00/0000001", ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(a.ordutegia.tarteak[0].egunak == 0x40);
+    // Egun gabeko tartea (/0000000) ez da baliozkoa → ORDUTEGI_OKERRA (ordutegia_baliozkoa-k baztertzen du)
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 07:00-09:00/0000000", ORAIN_S, &a) == AginduErrorea::ORDUTEGI_OKERRA);
+    // 6 edo 8 zifra, 0/1 ez den zifra, «/» hutsa → EDUKI_OKERRA
+    const char* egun_okerrak[] = {"1 1797500000 07:00-09:00/1111102", "1 1797500000 07:00-09:00/111110",
+                                  "1 1797500000 07:00-09:00/11111000", "1 1797500000 07:00-09:00/",
+                                  "1 1797500000 07:00-09:00/11111a0", "1 1797500000 07:00-09:00/1111100/1",
+                                  "1 1797500000 07:00-09:00 /1111100", "1 1797500000 07:00-09:00/1111100 18:00-19:00/11"};
+    for (const char* edukia : egun_okerrak) {
+        EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, edukia, ORAIN_S, &a) == AginduErrorea::EDUKI_OKERRA);
+    }
+    // Egunekin ere, tarteen arteko talka bera: L-V eta S-I ondo; L-V eta L-S ez
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 07:00-09:00/1111100 08:00-10:00/0000011", ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 07:00-09:00/1111100 08:00-10:00/0000111", ORAIN_S, &a) ==
+              AginduErrorea::ORDUTEGI_OKERRA);
+
+    // Argi orduak
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 A15:00", ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(a.mota == AginduMota::ORDUTEGIA && a.ordutegia.gaituta && a.ordutegia.mota == OrdutegiMota::ARGIA);
+    EGIAZTATU(a.ordutegia.argi_orduak_min == 900 && a.ordutegia.kopurua == 0 && a.iraupena_s == 0);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "0 1797500000 A01:00", ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(!a.ordutegia.gaituta && a.ordutegia.argi_orduak_min == 60);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 A20:00", ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(a.ordutegia.argi_orduak_min == 1200);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 A00:30", ORAIN_S, &a) == AginduErrorea::ORDUTEGI_OKERRA);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 A21:00", ORAIN_S, &a) == AginduErrorea::ORDUTEGI_OKERRA);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 A20:01", ORAIN_S, &a) == AginduErrorea::ORDUTEGI_OKERRA);
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 A15:60", ORAIN_S, &a) == AginduErrorea::ORDUTEGI_OKERRA);
+    // Tarteekin nahastuta, bi aldiz, edo forma okerra → EDUKI_OKERRA
+    const char* argi_okerrak[] = {"1 1797500000 A15:00 07:00-09:00", "1 1797500000 07:00-09:00 A15:00", "1 1797500000 A15:00 A16:00",
+                                  "1 1797500000 A15:0", "1 1797500000 A1500", "1 1797500000 a15:00", "1 1797500000 A15:00 ",
+                                  "1 1797500000 A5:00", "1 1797500000 A15:00x", "1 1797500000 A", "1 1797500000 A15:00/1111111"};
+    for (const char* edukia : argi_okerrak) {
+        EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, edukia, ORAIN_S, &a) == AginduErrorea::EDUKI_OKERRA);
+    }
+    // «A» egoera-aginduan ez da onartzen
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500000 A15:00", ORAIN_S, &a) == AginduErrorea::EDUKI_OKERRA);
+
+    // Tenporizadorea: «<0|1> <s> <iraupena_s>» egoera gaian
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "0 1797500000 3600", ORAIN_S, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(a.mota == AginduMota::EGOERA && !a.piztu && a.iraupena_s == 3600 && a.mugikor_ordua_s == 1797500000);
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500000 60", ORAIN_S, &a) == AginduErrorea::ONDO && a.piztu && a.iraupena_s == 60);
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500000 86400", ORAIN_S, &a) == AginduErrorea::ONDO && a.iraupena_s == 86400);
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500000", ORAIN_S, &a) == AginduErrorea::ONDO && a.iraupena_s == 0);
+    const char* iraupen_okerrak[] = {"0 1797500000 59", "0 1797500000 86401", "0 1797500000 0", "0 1797500000 ", "0 1797500000  3600",
+                                     "0 1797500000 3600 ", "0 1797500000 36x0", "0 1797500000 -3600", "0 1797500000 +3600",
+                                     "0 1797500000 3600 3600", "0 1797500000 99999999999999999999"};
+    for (const char* edukia : iraupen_okerrak) {
+        EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, edukia, ORAIN_S, &a) == AginduErrorea::EDUKI_OKERRA);
+    }
+    // Tenporizadorea ordutegi gaian ez da existitzen
+    EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "0 1797500000 3600", ORAIN_S, &a) == AginduErrorea::EDUKI_OKERRA);
+    // Ordena: iraupen okerra formatuan dago (orduaren aurretik); iraupen ona baina ordurik ez → ORDURIK_EZ; zaharra → ZAHARREGIA
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "0 1797500000 3600", -1, &a) == AginduErrorea::ORDURIK_EZ);
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "0 1797400000 3600", ORAIN_S, &a) == AginduErrorea::ZAHARREGIA);
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "0 1797500000 59", -1, &a) == AginduErrorea::EDUKI_OKERRA);
+}
+
 static void gordea_probak() {
     ReleGordea r = {};
     r.bertsioa = RELE_GORDEA_BERTSIOA;
     r.piztuta = true;
     r.ordutegia.gaituta = true;
     r.ordutegia.kopurua = 2;
-    r.ordutegia.tarteak[0] = t(7, 0, 9, 0);
-    r.ordutegia.tarteak[1] = t(22, 0, 6, 0);
+    r.ordutegia.tarteak[0] = t(7, 0, 9, 0, 0x1F);
+    r.ordutegia.tarteak[1] = t(22, 0, 6, 0, 0x40);
     r.azken_aldaketa_s = 0x0102030405060708LL;
+    r.tenporizadorea.aktiboa = true;
+    r.tenporizadorea.amaiera_s = 0x1112131415161718LL;
+    r.tenporizadorea.piztuta = false;
+    r.tenporizadorea.aurreko_piztuta = true;
+    r.tenporizadorea.aurreko_aldaketa_s = 0x2122232425262728LL;
+    r.tenporizadorea.abisua_bidalita = true;
 
     uint8_t b[RELE_GORDEA_BYTE + 4];
+    EGIAZTATU(RELE_GORDEA_BERTSIOA == 2 && RELE_GORDEA_BYTE == 55);
     EGIAZTATU(rele_gordea_idatzi_bytetara(r, b, sizeof(b)) == RELE_GORDEA_BYTE);
-    // little-endian: byte baxuena aurrena
-    EGIAZTATU(b[0] == RELE_GORDEA_BERTSIOA && b[1] == 1 && b[2] == 1 && b[3] == 2);
-    EGIAZTATU(b[4] == (420 & 0xFF) && b[5] == (420 >> 8) && b[8] == (1320 & 0xFF) && b[9] == (1320 >> 8));
-    EGIAZTATU(b[12] == 0 && b[19] == 0);                         // erabili gabeko tarteak zeroan
-    EGIAZTATU(b[20] == 0x08 && b[27] == 0x01);
+    // little-endian: byte baxuena aurrena. Mapa: ikus mezuak.h
+    EGIAZTATU(b[0] == 2 && b[1] == 1 && b[2] == 1 && b[3] == 2 && b[4] == 0 && b[5] == 0 && b[6] == 0);
+    EGIAZTATU(b[7] == (420 & 0xFF) && b[8] == (420 >> 8) && b[11] == 0x1F);          // 1. tartea: piztu, itzali, egunak
+    EGIAZTATU(b[12] == (1320 & 0xFF) && b[13] == (1320 >> 8) && b[16] == 0x40);      // 2. tartea
+    EGIAZTATU(b[17] == 0 && b[26] == 0);                                              // erabili gabeko tarteak zeroan
+    EGIAZTATU(b[27] == 0x08 && b[34] == 0x01);                                        // azken_aldaketa_s
+    EGIAZTATU(b[35] == 1 && b[36] == 0 && b[37] == 1 && b[38] == 1);                  // aktiboa, piztuta, aurreko_piztuta, abisua
+    EGIAZTATU(b[39] == 0x18 && b[46] == 0x11 && b[47] == 0x28 && b[54] == 0x21);      // amaiera_s, aurreko_aldaketa_s
     EGIAZTATU(rele_gordea_idatzi_bytetara(r, b, RELE_GORDEA_BYTE - 1) == 0);
 
-    // Joan-etorria
+    // Joan-etorria, eremuz eremu
+    EGIAZTATU(rele_gordea_idatzi_bytetara(r, b, sizeof(b)) == RELE_GORDEA_BYTE);
     ReleGordea irakurria = {};
     EGIAZTATU(rele_gordea_irakurri_bytetatik(b, RELE_GORDEA_BYTE, &irakurria) == GordeEmaitza::ONDO);
     EGIAZTATU(irakurria.bertsioa == RELE_GORDEA_BERTSIOA && irakurria.piztuta && irakurria.ordutegia.gaituta);
+    EGIAZTATU(irakurria.ordutegia.mota == OrdutegiMota::FRANJAK && irakurria.ordutegia.argi_orduak_min == 0);
     EGIAZTATU(irakurria.ordutegia.kopurua == 2 && irakurria.ordutegia.tarteak[1].piztu_min == 1320);
     EGIAZTATU(irakurria.ordutegia.tarteak[1].itzali_min == 360 && irakurria.azken_aldaketa_s == 0x0102030405060708LL);
+    EGIAZTATU(irakurria.ordutegia.tarteak[0].egunak == 0x1F && irakurria.ordutegia.tarteak[1].egunak == 0x40);
+    EGIAZTATU(irakurria.tenporizadorea.aktiboa && irakurria.tenporizadorea.amaiera_s == 0x1112131415161718LL);
+    EGIAZTATU(!irakurria.tenporizadorea.piztuta && irakurria.tenporizadorea.aurreko_piztuta);
+    EGIAZTATU(irakurria.tenporizadorea.aurreko_aldaketa_s == 0x2122232425262728LL && irakurria.tenporizadorea.abisua_bidalita);
+
+    // Argi orduen modua
+    ReleGordea argia = {};
+    argia.bertsioa = RELE_GORDEA_BERTSIOA;
+    argia.ordutegia.gaituta = true;
+    argia.ordutegia.mota = OrdutegiMota::ARGIA;
+    argia.ordutegia.argi_orduak_min = 900;
+    argia.azken_aldaketa_s = 1797500000;
+    EGIAZTATU(rele_gordea_idatzi_bytetara(argia, b, sizeof(b)) == RELE_GORDEA_BYTE);
+    EGIAZTATU(b[4] == 1 && b[5] == (900 & 0xFF) && b[6] == (900 >> 8));
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(b, RELE_GORDEA_BYTE, &irakurria) == GordeEmaitza::ONDO);
+    EGIAZTATU(irakurria.ordutegia.mota == OrdutegiMota::ARGIA && irakurria.ordutegia.argi_orduak_min == 900);
+    EGIAZTATU(irakurria.ordutegia.kopurua == 0 && !irakurria.tenporizadorea.aktiboa);
 
     // Azken aldaketa ezezaguna eta ordutegirik gabea
     ReleGordea hutsa = {};
@@ -383,49 +517,106 @@ static void gordea_probak() {
     EGIAZTATU(rele_gordea_irakurri_bytetatik(b, RELE_GORDEA_BYTE, &irakurria) == GordeEmaitza::ONDO);
     EGIAZTATU(!irakurria.piztuta && irakurria.ordutegia.kopurua == 0 && irakurria.azken_aldaketa_s == ALDAKETA_EZEZAGUNA);
 
-    // Bertsio-zenbaki bakoitzerako erantzuna
     uint8_t ona[RELE_GORDEA_BYTE + 1];
     rele_gordea_idatzi_bytetara(r, ona, sizeof(ona));
     uint8_t kopia[RELE_GORDEA_BYTE + 1];
     ReleGordea irteera = {};
 
-    // Luzera moztua edo handiegia → ILEGIBLEA; hutsa ere
+    // v2 moztua edo handiegia → ILEGIBLEA; hutsa ere
     EGIAZTATU(rele_gordea_irakurri_bytetatik(ona, RELE_GORDEA_BYTE - 1, &irteera) == GordeEmaitza::ILEGIBLEA);
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(ona, 28, &irteera) == GordeEmaitza::ILEGIBLEA);   // v1-en luzera, baina bertsioa 2
     EGIAZTATU(rele_gordea_irakurri_bytetatik(ona, RELE_GORDEA_BYTE + 1, &irteera) == GordeEmaitza::ILEGIBLEA);
     EGIAZTATU(rele_gordea_irakurri_bytetatik(ona, 0, &irteera) == GordeEmaitza::ILEGIBLEA);
     EGIAZTATU(rele_gordea_irakurri_bytetatik(nullptr, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
 
-    // Ordutegi gainjarria gordeta → ILEGIBLEA (bigarren tartea 08:00-10:00 lehenarekin: 07:00-09:00)
+    // Ordutegi gainjarria gordeta → ILEGIBLEA (bigarren tartea 08:00-10:00, lehenarekin: 07:00-09:00, egun berberak)
     memcpy(kopia, ona, sizeof(kopia));
-    kopia[8] = 480 & 0xFF;
-    kopia[9] = 480 >> 8;
-    kopia[10] = 600 & 0xFF;
-    kopia[11] = 600 >> 8;
+    kopia[12] = 480 & 0xFF; kopia[13] = 480 >> 8; kopia[14] = 600 & 0xFF; kopia[15] = 600 >> 8; kopia[16] = 0x1F;
     EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
+    // Egun gabeko tartea → ILEGIBLEA
+    memcpy(kopia, ona, sizeof(kopia));
+    kopia[11] = 0;
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
+    // Tarte kopurua 5, boolearrak 2, mota 2, argia + tarteak → ILEGIBLEA
+    memcpy(kopia, ona, sizeof(kopia)); kopia[3] = 5;
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
+    memcpy(kopia, ona, sizeof(kopia)); kopia[1] = 2;
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
+    memcpy(kopia, ona, sizeof(kopia)); kopia[4] = 2;
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
+    memcpy(kopia, ona, sizeof(kopia)); kopia[4] = 1; kopia[5] = 0x84; kopia[6] = 0x03;   // ARGIA 900 min, baina 2 tarte
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
+    const size_t tenp_boolearrak[] = {35, 36, 37, 38};
+    for (size_t offset : tenp_boolearrak) {   // temporizadorearen boolearrak
+        memcpy(kopia, ona, sizeof(kopia)); kopia[offset] = 2;
+        EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
+    }
 
-    // Tarte kopurua 5, boolearra 2 → ILEGIBLEA
-    memcpy(kopia, ona, sizeof(kopia));
-    kopia[3] = 5;
-    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
-    memcpy(kopia, ona, sizeof(kopia));
-    kopia[1] = 2;
-    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::ILEGIBLEA);
-
-    // Bertsio ezezaguna: 9 eta 0
-    memcpy(kopia, ona, sizeof(kopia));
+    // Bertsio ezezaguna: 3, 9 eta 0 (luzera arraroarekin ere: bertsioa lehenengo begiratzen da)
+    memcpy(kopia, ona, sizeof(kopia)); kopia[0] = 3;
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::BERTSIO_EZEZAGUNA);
     kopia[0] = 9;
     EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::BERTSIO_EZEZAGUNA);
     kopia[0] = 0;
     EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, RELE_GORDEA_BYTE, &irteera) == GordeEmaitza::BERTSIO_EZEZAGUNA);
-    // Bertsio ezezaguna luzera arraroarekin ere: bertsioa lehenengo begiratzen da
     EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, 3, &irteera) == GordeEmaitza::BERTSIO_EZEZAGUNA);
+}
 
-    // PENDIENTE: MIGRATUTA — v2 existitzen denean, probak/datuak/-eko v1 erregistro batekin (gaur ez dago bertsio zaharrik).
+// Lehen faseko plaka batean gordetako erregistroa (28 byte, v1): probak/datuak/rele_gordea_v1.hex.
+// «Fase 2-ra eguneratzean galdu behar ez dena»: PLAN-fase2-tareas «lo que más puede fallar» 1.
+static size_t hex_irakurri(const char* bidea, uint8_t* byteak, size_t max) {
+    static char testua[FITXATEGI_MAX_BYTE];
+    size_t n = fitxategia_irakurri(bidea, testua);
+    while (n > 0 && (testua[n - 1] == '\n' || testua[n - 1] == '\r' || testua[n - 1] == ' ')) { n--; }
+    EGIAZTATU(n % 2 == 0 && n / 2 <= max);
+    for (size_t k = 0; k < n / 2; k++) {
+        unsigned balioa = 0;
+        EGIAZTATU(sscanf(testua + 2 * k, "%2x", &balioa) == 1);
+        byteak[k] = static_cast<uint8_t>(balioa);
+    }
+    return n / 2;
+}
+
+static void migrazio_probak() {
+    uint8_t v1[64];
+    const size_t luzera = hex_irakurri("probak/datuak/rele_gordea_v1.hex", v1, sizeof(v1));
+    EGIAZTATU(luzera == 28 && v1[0] == 1);
+
+    ReleGordea r = {};
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(v1, luzera, &r) == GordeEmaitza::MIGRATUTA);
+    EGIAZTATU(r.bertsioa == RELE_GORDEA_BERTSIOA && r.piztuta && r.ordutegia.gaituta);
+    EGIAZTATU(r.ordutegia.kopurua == 2);
+    EGIAZTATU(r.ordutegia.tarteak[0].piztu_min == 420 && r.ordutegia.tarteak[0].itzali_min == 540);
+    EGIAZTATU(r.ordutegia.tarteak[1].piztu_min == 1080 && r.ordutegia.tarteak[1].itzali_min == 1290);
+    EGIAZTATU(r.ordutegia.tarteak[0].egunak == EGUN_GUZTIAK && r.ordutegia.tarteak[1].egunak == EGUN_GUZTIAK);
+    EGIAZTATU(r.ordutegia.mota == OrdutegiMota::FRANJAK && r.ordutegia.argi_orduak_min == 0);
+    EGIAZTATU(r.azken_aldaketa_s == 1797500000);
+    EGIAZTATU(!r.tenporizadorea.aktiboa && r.tenporizadorea.amaiera_s == 0 && !r.tenporizadorea.abisua_bidalita);
+
+    // Migratutakoa v2-n berridazten da eta ONDO irakurtzen da
+    uint8_t v2[RELE_GORDEA_BYTE];
+    EGIAZTATU(rele_gordea_idatzi_bytetara(r, v2, sizeof(v2)) == RELE_GORDEA_BYTE && v2[0] == 2);
+    ReleGordea berriz = {};
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(v2, RELE_GORDEA_BYTE, &berriz) == GordeEmaitza::ONDO);
+    EGIAZTATU(berriz.piztuta && berriz.ordutegia.kopurua == 2 && berriz.azken_aldaketa_s == 1797500000);
+
+    // v1 hondatua → ILEGIBLEA (luzera okerra, ordutegi gainjarria, boolearra 2)
+    ReleGordea irteera = {};
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(v1, 27, &irteera) == GordeEmaitza::ILEGIBLEA);
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(v1, 29, &irteera) == GordeEmaitza::ILEGIBLEA);
+    uint8_t kopia[28];
+    memcpy(kopia, v1, 28); kopia[1] = 2;
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, 28, &irteera) == GordeEmaitza::ILEGIBLEA);
+    memcpy(kopia, v1, 28); kopia[8] = 0x00; kopia[9] = 0x02;   // 2. tarteak 512 min-etan hasten da: 07:00-09:00-rekin gainjarri
+    kopia[10] = 0x00; kopia[11] = 0x03;
+    EGIAZTATU(rele_gordea_irakurri_bytetatik(kopia, 28, &irteera) == GordeEmaitza::ILEGIBLEA);
 }
 
 static void kodeak_probak() {
     EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::ABIARAZTEA), "abiaraztea") == 0);
     EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::BILTEGI_ERROREA), "biltegi_errorea") == 0);
+    EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::TENPORIZADOREA_HASI), "tenporizadorea_hasi") == 0);
+    EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::TENPORIZADOREA_AMAITU), "tenporizadorea_amaitu") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(0), "ezezaguna") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(1), "argia") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(2), "softwarea") == 0);
@@ -442,7 +633,9 @@ int main() {
     erregistroa_probak();
     erantzuna_probak();
     aginduak_probak();
+    aginduak_v2_probak();
     gordea_probak();
+    migrazio_probak();
     kodeak_probak();
     printf("mezuak_proba: ondo\n");
     return 0;

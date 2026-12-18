@@ -8,12 +8,20 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 ## Siguiente paso exacto (2026-12-18, al cortar la sesión)
 
-- **Tarea en curso:** fase 2 de `PLAN-fase2-tareas.md`. Fases 0 y 1 terminadas el 2026-12-18:
-  - repositorio git creado (commit inicial `86090e1`);
-  - aviso de «sin señal» (`latidoa_behar_da` en `zaintza`, `latidoa_bidali` en `sarea`, `LATIDO_URL` en `sekretuak.h`, cada 5 min con MQTT conectado), probado en el PC, compilado sin avisos (flash 1 095 626 B) y revisado por Codex.
-- **Al retomar:** las tareas 2 (días) y 3 (sol) a la vez, con dos `codigo-escritor`.
+- **Tarea en curso:** fase 3 de `PLAN-fase2-tareas.md` (tarea 8: unir en el `.ino` el temporizador, `gaur`, los avisos con prioridad y el contrato v2). Fases 0, 1 y 2 terminadas el 2026-12-18:
+  - Fase 2: días (`Tartea::egunak`), sol (`src/logika/eguzkia.*`, comparado con timeanddate.com para Bilbao: 46 s de diferencia máxima), modo horas de luz (`OrdutegiMota::ARGIA`), temporizador (`src/logika/tenporizadorea.*`), contrato v2 (`AGINDU_MAX_BYTE` 128, `JSON_BERTSIOA` 2, `MEZU_MAX_BYTE` 7680 para un peor caso de 6980 B) y NVS v2 (55 B, migración desde v1 probada con `probak/datuak/rele_gordea_v1.hex`).
+  - Todas las pruebas del PC pasan (5 programas). Compila sin avisos: flash 84 %, RAM 17 %.
+  - **El `.ino` todavía no usa el temporizador ni `gaur` (tarea 8): no grabar este firmware en la placa hasta terminar la fase 3.**
+  - Fallan 10 pruebas de la app (`node --test`), porque `probak/datuak/` ya es v2. Las arreglan las tareas 9 y 10.
+- **Al retomar:** la tarea 8 con un `codigo-escritor`, y Codex al final de la fase 3.
+- **Arreglos de la fase 2 (Claude y Codex):**
+  - `GAUR_LEIHO_MAX` = 8, no 4: con días, una franja da dos ventanas el mismo día.
+  - En el hueco de marzo manda el cambio más tardío en hora local; antes dependía del orden de las franjas. Probado: con la regla antigua, la prueba nueva fallaba.
+- **Descartados de Codex (fase 2):**
+  - El `.ino` no usa el temporizador ni `gaur`: es la tarea 8, como estaba previsto.
+  - Desbordamiento de `int64` con un reloj en el año 292 000 millones: imposible por NTP.
 - **Para el README:** compilar con «Core Debug Level: None»: con Debug o Verbose, `HTTPClient` imprime la URL de ntfy y la de healthchecks.io, que son secretas.
-- **Para el usuario:** en healthchecks.io, crear un check con periodo de 5 min y gracia de 25 min; poner su URL de ping en `LATIDO_URL` de `src/sekretuak.h`; comprobar si puede avisar a ntfy directamente (sin comprobar).
+- **healthchecks.io configurado por el usuario (2026-12-18):** check «Txabola» con periodo de 5 min, gracia de 25 min y descripción en euskera; integración con ntfy en el tema secreto del usuario, con prioridad alta para «down». **Comprobado:** el aviso de prueba llegó al iPhone. Falta poner la URL de ping en `LATIDO_URL` y el mismo tema en `NTFY_GAIA` de `src/sekretuak.h`, mejor al final de la fase 2, cuando `sekretuak_adibidea.h` tenga todos los campos.
 - **Descartado de Codex (fase 1):** un servidor que manda la cabecera byte a byte podría alargar la llamada más de 60 s. Es el mismo criterio que para ntfy: va por TLS a un servicio conocido, y el watchdog reinicia con el estado guardado.
 - **Archivos tocados hoy:**
   - Firmware: `Txabola_03.ino`, `src/logika/mezuak.*`, `src/logika/zaintza.cpp`, `src/konfigurazioa.h`, `probak/*_proba.cpp`.

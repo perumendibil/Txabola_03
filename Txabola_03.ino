@@ -16,12 +16,14 @@
 #include <string.h>
 
 #include "src/konfigurazioa.h"
+#include "src/logika/eguzkia.h"
 #include "src/logika/mezuak.h"
 #include "src/logika/ordutegia.h"
 #include "src/logika/zaintza.h"
 #include "src/plaka/biltegia.h"
 #include "src/plaka/releak.h"
 #include "src/plaka/sarea.h"
+#include "src/sekretuak.h"   // KOKAPENA_LAT/LON (sarea.cpp-k bezala; falta bada, hango #error-ak azaltzen du)
 
 // ============================================================================
 // Konstanteak (denborak eta mugak konfigurazioa.h-n daude; hemen sketch-aren barnekoak bakarrik)
@@ -68,6 +70,8 @@ static_assert(SENTSORE_KOPURUA == 1 && testu_berdinak(SENTSOREAK[0].id, "wifi"),
 // Egoera globala (pilan ez: loopTask-en pila 8 KB da)
 // ============================================================================
 
+// Oilategiaren kokapena (ARGIA ordutegiak). Sekretua da: sekretuak.h gitetik kanpo dago.
+static const Kokapena KOKAPENA = {KOKAPENA_LAT, KOKAPENA_LON};
 static ReleGordea gordea[RELE_KOPURUA];       // errele bakoitzaren egoera nahia, ordutegia eta azken aldaketa
 static Erregistroa erregistroa;                // gertaeren eraztuna (30)
 static Abiarazteak abiarazteak;                // abiarazte-zenbakia, berrabiarazte jarraiak, hurrengo berrabiaraztearen motiboa
@@ -321,6 +325,9 @@ void setup() {
     Serial.begin(SERIE_BAUDIOA);
     releak_hasieratu();
     Serial.println("\n[ino] Txabola_03 abiarazten");
+    if (KOKAPENA.lat == 0.0 && KOKAPENA.lon == 0.0) {
+        Serial.println("[ino] KOKAPENA_LAT/LON = 0: sekretuak.h-n bete, bestela ARGIA ordutegiak ez du zentzurik");
+    }
 
     // Abisu-kontua, edozein abisu baino lehen (biltegi_ok-ek bat sor dezake). Argia itzuli bada, RTC-koa zaborra da.
     if (esp_reset_reason() == ESP_RST_POWERON || abisu_kontua_rtc.magia != ABISU_RTC_MAGIA ||
@@ -430,7 +437,7 @@ static void ordutegiak_ebaluatu(int64_t orain_s) {
             g.azken_aldaketa_s = orain_s;
             rele_gorde(i);
         }
-        const Ekintza ekintza = ordutegia_ebaluatu(g.ordutegia, orain_s, g.azken_aldaketa_s);
+        const Ekintza ekintza = ordutegia_ebaluatu(g.ordutegia, orain_s, g.azken_aldaketa_s, KOKAPENA);
         if (ekintza == Ekintza::EZER_EZ) { continue; }
         g.piztuta = (ekintza == Ekintza::PIZTU);
         g.azken_aldaketa_s = orain_s;

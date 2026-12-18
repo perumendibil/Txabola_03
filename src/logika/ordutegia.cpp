@@ -45,6 +45,11 @@ Data data_egunetik(int64_t egunak) {
     return Data{static_cast<int32_t>(urtea), static_cast<int32_t>(hila), static_cast<int32_t>(eguna)};
 }
 
+// 0 = astelehena ... 6 = igandea. 1970-01-01 osteguna zen (3).
+uint8_t asteko_eguna_egunetik(int64_t egunak) {
+    return static_cast<uint8_t>(((egunak + 3) % 7 + 7) % 7);
+}
+
 // Hilabeteko azken igandearen aldaketa-instantea (01:00 UTC). Martxoak eta urriak 31 egun dituzte.
 int64_t azken_igandeko_aldaketa_s(int32_t urtea, int32_t hila) {
     int64_t azken_eguna = egunak_dataren(urtea, hila, 31);
@@ -52,34 +57,61 @@ int64_t azken_igandeko_aldaketa_s(int32_t urtea, int32_t hila) {
     return (azken_eguna - asteko_eguna) * EGUNEKO_S + ORDU_ALDAKETA_UTC_S;
 }
 
-// Tarte bat, 0..1440 lerro zuzenean. Gauerdia zeharkatzen duena bitan banatzen da.
+// Astea 10 080 minutuko zirkulu bat da. Tarte bat (egun bat + minutuak) tarte itxi bat da zirkuluan:
+// [hasiera, amaiera], amaiera > hasiera; gauerdia zeharkatzen badu, amaiera hurrengo egunean dago.
 // Muga biak barne hartzen dira: bi tarteren ertzak ukitzen badira, gainjarri bezala kontatzen da.
-struct Zatia { uint16_t hasiera, amaiera; };
+constexpr int32_t MINUTU_ASTEKO = 7 * MINUTU_EGUNEKO;
+struct AstekoTartea { int32_t hasiera, amaiera; };
 
-uint8_t zatiak_atera(const Tartea& t, Zatia irteera[2]) {
-    if (t.piztu_min < t.itzali_min) {
-        irteera[0] = Zatia{t.piztu_min, t.itzali_min};
-        return 1;
-    }
-    irteera[0] = Zatia{t.piztu_min, MINUTU_EGUNEKO};
-    irteera[1] = Zatia{0, t.itzali_min};
-    return 2;
+AstekoTartea astekoa(const Tartea& t, uint8_t eguna) {
+    int32_t hasiera = eguna * MINUTU_EGUNEKO + t.piztu_min;
+    int32_t luzera = (t.piztu_min < t.itzali_min) ? t.itzali_min - t.piztu_min
+                                                  : MINUTU_EGUNEKO - t.piztu_min + t.itzali_min;
+    return AstekoTartea{hasiera, hasiera + luzera};
 }
 
 bool gainjarten_dira(const Tartea& a, const Tartea& b) {
-    Zatia za[2];
-    Zatia zb[2];
-    uint8_t na = zatiak_atera(a, za);
-    uint8_t nb = zatiak_atera(b, zb);
-    for (uint8_t i = 0; i < na; i++) {
-        for (uint8_t j = 0; j < nb; j++) {
-            if (za[i].hasiera <= zb[j].amaiera && zb[j].hasiera <= za[i].amaiera) { return true; }
+    for (uint8_t da = 0; da < 7; da++) {
+        if (!(a.egunak & (1u << da))) { continue; }
+        AstekoTartea x = astekoa(a, da);
+        for (uint8_t db = 0; db < 7; db++) {
+            if (!(b.egunak & (1u << db))) { continue; }
+            AstekoTartea y = astekoa(b, db);
+            // Amaiera 10 080 pasa daiteke: zirkuluaren buelta bat gora/behera mugitzen da ere begiratzeko.
+            for (int32_t buelta = -1; buelta <= 1; buelta++) {
+                int32_t mugitu = buelta * MINUTU_ASTEKO;
+                if (x.hasiera <= y.amaiera + mugitu && y.hasiera + mugitu <= x.amaiera) { return true; }
+            }
         }
     }
     return false;
 }
 
+constexpr uint16_t ARGI_MIN_MIN = 60;     // ordu 1
+constexpr uint16_t ARGI_MAX_MIN = 1200;   // 20 ordu
+
+// ARGIA moduko data baten aldaketak. piztu_s soilik dago irteera baino lehenago bada.
+struct ArgiAldaketak { bool baliozkoa; bool piztu_dago; int64_t piztu_s; int64_t itzali_s; };
+
+ArgiAldaketak argi_aldaketak(const Ordutegia& o, const Data& d, const Kokapena& k) {
+    ArgiAldaketak a = {};
+    EguzkiOrduak e = eguzkia_kalkulatu(d.urtea, d.hila, d.eguna, k);
+    if (!e.baliozkoa) { return a; }
+    a.baliozkoa = true;
+    a.itzali_s = e.irteera_s;
+    // Gauerdia baino lehen ez: leihoa «gaurkoa» da, atzoko gauean hasitakoa ez da kontatzen.
+    const int64_t gauerdia_s = lokala_utcra(d.urtea, d.hila, d.eguna, 0);
+    const int64_t hasiera_s = e.sarrera_s - static_cast<int64_t>(o.argi_orduak_min) * 60;
+    a.piztu_s = hasiera_s > gauerdia_s ? hasiera_s : gauerdia_s;
+    a.piztu_dago = a.piztu_s < a.itzali_s;
+    return a;
+}
+
 }  // namespace
+
+uint8_t asteko_eguna(int32_t urtea, int32_t hila_1_12, int32_t eguna_1_31) {
+    return asteko_eguna_egunetik(egunak_dataren(urtea, hila_1_12, eguna_1_31));
+}
 
 bool udako_ordua_da(int64_t utc_s) {
     int32_t urtea = data_egunetik(zatiketa_beherantz(utc_s, EGUNEKO_S)).urtea;
@@ -115,10 +147,14 @@ int64_t lokala_utcra(int32_t urtea, int32_t hila_1_12, int32_t eguna_1_31, uint1
 }
 
 bool ordutegia_baliozkoa(const Ordutegia& o) {
+    if (o.mota == OrdutegiMota::ARGIA) {
+        return o.kopurua == 0 && o.argi_orduak_min >= ARGI_MIN_MIN && o.argi_orduak_min <= ARGI_MAX_MIN;
+    }
     if (o.kopurua > ORDUTEGI_TARTE_MAX) { return false; }
     for (uint8_t i = 0; i < o.kopurua; i++) {
         const Tartea& t = o.tarteak[i];
-        if (t.piztu_min >= MINUTU_EGUNEKO || t.itzali_min >= MINUTU_EGUNEKO || t.piztu_min == t.itzali_min) { return false; }
+        if (t.piztu_min >= MINUTU_EGUNEKO || t.itzali_min >= MINUTU_EGUNEKO || t.piztu_min == t.itzali_min
+            || t.egunak == 0 || (t.egunak & ~EGUN_GUZTIAK) != 0) { return false; }
         for (uint8_t j = 0; j < i; j++) {
             if (gainjarten_dira(o.tarteak[j], t)) { return false; }
         }
@@ -126,33 +162,86 @@ bool ordutegia_baliozkoa(const Ordutegia& o) {
     return true;
 }
 
-Ekintza ordutegia_ebaluatu(const Ordutegia& o, int64_t orain_s, int64_t azken_aldaketa_s) {
-    if (!o.gaituta || o.kopurua == 0 || o.kopurua > ORDUTEGI_TARTE_MAX || orain_s < 0) { return Ekintza::EZER_EZ; }
+Ekintza ordutegia_ebaluatu(const Ordutegia& o, int64_t orain_s, int64_t azken_aldaketa_s, const Kokapena& k) {
+    const bool argia = (o.mota == OrdutegiMota::ARGIA);
+    if (!o.gaituta || orain_s < 0) { return Ekintza::EZER_EZ; }
+    if (!argia && (o.kopurua == 0 || o.kopurua > ORDUTEGI_TARTE_MAX)) { return Ekintza::EZER_EZ; }
 
     OrduLokala gaur = utc_lokalera(orain_s);
     int64_t gaurko_egunak = egunak_dataren(gaur.urtea, gaur.hila_1_12, gaur.eguna_1_31);
 
     bool aurkitua = false;
     int64_t berriena_s = 0;
+    int64_t berriena_lokala = 0;
     Ekintza berriena = Ekintza::EZER_EZ;
-    // Atzoko eta gaurko aldaketak: tarte bakoitzak egunean behin pizten eta behin itzaltzen du,
-    // beraz azken aldaketa beti bi egun horietan dago (baita gauerdia zeharkatzen duten tarteena ere).
-    for (int64_t egunak = gaurko_egunak - 1; egunak <= gaurko_egunak; egunak++) {
-        Data d = data_egunetik(egunak);
+    // Martxoko zuloan (02:00-03:00 ez da existitzen) aldaketa guztiak jauziaren instante UTC berera doaz. Berdinketan,
+    // ordu lokalean beranduago dagoenak agintzen du: hori da jauziaren ondoren (03:00) egongo litzatekeen egoera.
+    // Zerrendako ordenak ez du eraginik (Codex, 2. fasea). Tarte bera zuloan osorik: itzalia beranduago → itzalita.
+    auto kontuan_hartu = [&](int64_t t, int64_t lokala, Ekintza ekintza) {
+        if (t > orain_s) { return; }
+        if (!aurkitua || t > berriena_s || (t == berriena_s && lokala >= berriena_lokala)) {
+            berriena_s = t;
+            berriena_lokala = lokala;
+            berriena = ekintza;
+            aurkitua = true;
+        }
+    };
+    // Azken 8 data lokalak (gaur eta 7 atzera): astean behin bakarrik pizten duen tarte baten azken aldaketa
+    // 7 egun atzera egon daiteke (eta 6 eguneko mozketaren ondoren ere kontuan hartu behar da).
+    for (int64_t egunak = gaurko_egunak - 7; egunak <= gaurko_egunak; egunak++) {
+        if (argia) {
+            const ArgiAldaketak a = argi_aldaketak(o, data_egunetik(egunak), k);
+            if (!a.baliozkoa) { continue; }
+            // ARGIA: eguzkiaren orduak ez dira zuloan erortzen; ordena lokala = UTC ordena
+            if (a.piztu_dago) { kontuan_hartu(a.piztu_s, a.piztu_s, Ekintza::PIZTU); }
+            kontuan_hartu(a.itzali_s, a.itzali_s, Ekintza::ITZALI);
+            continue;
+        }
+        const uint8_t eguna_astean = asteko_eguna_egunetik(egunak);
         for (uint8_t i = 0; i < o.kopurua; i++) {
-            const uint16_t minutuak[2] = {o.tarteak[i].piztu_min, o.tarteak[i].itzali_min};
+            const Tartea& tarte = o.tarteak[i];
+            if (!(tarte.egunak & (1u << eguna_astean))) { continue; }
+            // Piztea data honetan; itzaltzea data honetan, edo hurrengoan gauerdia zeharkatzen badu.
+            const int64_t itzali_egunak = (tarte.piztu_min < tarte.itzali_min) ? egunak : egunak + 1;
+            const int64_t aldaketa_egunak[2] = {egunak, itzali_egunak};
+            const uint16_t minutuak[2] = {tarte.piztu_min, tarte.itzali_min};
             const Ekintza ekintzak[2] = {Ekintza::PIZTU, Ekintza::ITZALI};
-            for (uint8_t k = 0; k < 2; k++) {
-                int64_t t = lokala_utcra(d.urtea, d.hila, d.eguna, minutuak[k]);
-                // >= : martxoko zuloan piztu eta itzali instante berean geratzen badira, itzalia gailentzen da.
-                if (t <= orain_s && (!aurkitua || t >= berriena_s)) {
-                    berriena_s = t;
-                    berriena = ekintzak[k];
-                    aurkitua = true;
-                }
+            for (uint8_t j = 0; j < 2; j++) {
+                Data d = data_egunetik(aldaketa_egunak[j]);
+                kontuan_hartu(lokala_utcra(d.urtea, d.hila, d.eguna, minutuak[j]),
+                              aldaketa_egunak[j] * 1440 + minutuak[j], ekintzak[j]);
             }
         }
     }
     if (aurkitua && berriena_s > azken_aldaketa_s) { return berriena; }
     return Ekintza::EZER_EZ;
+}
+
+uint8_t gaurko_leihoak(const Ordutegia& o, int64_t orain_s, const Kokapena& k, Tartea* irteera, uint8_t max) {
+    if (!o.gaituta || orain_s < 0 || max == 0) { return 0; }
+    const OrduLokala gaur = utc_lokalera(orain_s);
+    const int64_t gaurko_egunak = egunak_dataren(gaur.urtea, gaur.hila_1_12, gaur.eguna_1_31);
+    uint8_t n = 0;
+
+    if (o.mota == OrdutegiMota::ARGIA) {
+        const ArgiAldaketak a = argi_aldaketak(o, Data{gaur.urtea, gaur.hila_1_12, gaur.eguna_1_31}, k);
+        if (a.piztu_dago) {
+            // Minutu lokalak, aldaketa-egunean ere zuzenak: UTC-tik ordu lokalera pasatzen da.
+            const OrduLokala p = utc_lokalera(a.piztu_s), i = utc_lokalera(a.itzali_s);
+            irteera[n++] = Tartea{static_cast<uint16_t>(p.ordua * 60 + p.minutua), static_cast<uint16_t>(i.ordua * 60 + i.minutua)};
+        }
+        return n;
+    }
+
+    // Atzoko tarteak, gauerdia zeharkatzen dutenak: gaurko buztana bakarrik.
+    const uint8_t atzo_astean = asteko_eguna_egunetik(gaurko_egunak - 1);
+    for (uint8_t i = 0; i < o.kopurua && n < max; i++) {
+        const Tartea& t = o.tarteak[i];
+        if ((t.egunak & (1u << atzo_astean)) && t.itzali_min < t.piztu_min) { irteera[n++] = Tartea{0, t.itzali_min}; }
+    }
+    const uint8_t gaur_astean = asteko_eguna_egunetik(gaurko_egunak);
+    for (uint8_t i = 0; i < o.kopurua && n < max; i++) {
+        if (o.tarteak[i].egunak & (1u << gaur_astean)) { irteera[n++] = o.tarteak[i]; }
+    }
+    return n;
 }

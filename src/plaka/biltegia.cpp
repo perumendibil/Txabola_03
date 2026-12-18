@@ -23,7 +23,7 @@ constexpr const char* GAKOA_MOTIBOA = "A_motiboa";
 constexpr uint8_t ERREGISTRO_GORDEA_BERTSIOA = 1;
 constexpr size_t ERREGISTRO_GORDEA_BYTE = 1 + sizeof(Erregistroa);
 
-// Erreleko blob-aren irakurketa-bufferra: RELE_GORDEA_BYTE (28) baino handiagoa, bertsio berriagoak ere sartzeko
+// Erreleko blob-aren irakurketa-bufferra: RELE_GORDEA_BYTE (v2: 55; v1: 28, ere irakurtzen da) baino handiagoa, bertsio berriagoak ere sartzeko
 // eta «ilegiblea» esateko, ez «ezin da irakurri» esateko.
 constexpr size_t RELE_BUFFER_BYTE = 64;
 static_assert(RELE_GORDEA_BYTE <= RELE_BUFFER_BYTE, "RELE_BUFFER_BYTE txikiegia da");

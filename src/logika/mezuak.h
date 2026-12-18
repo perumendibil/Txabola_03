@@ -9,6 +9,7 @@
 
 #include "../konfigurazioa.h"
 #include "ordutegia.h"
+#include "tenporizadorea.h"
 #include "zaintza.h"
 
 // ---------------------------------------------------------------------------
@@ -30,6 +31,12 @@ struct EgoeraDatuak {
     uint8_t rele_kopurua;                       // <= RELE_MAX
     bool piztuta[RELE_MAX];
     Ordutegia ordutegiak[RELE_MAX];
+    // v2: errele bakoitzaren gaurko leihoak (gaurko_leihoak), tenporizadorea eta amaieran izango duen egoera
+    // (tenporizadorea_ondoren; tenporizadoreak[k].aktiboa denean bakarrik idazten da).
+    Tartea gaur[RELE_MAX][GAUR_LEIHO_MAX];
+    uint8_t gaur_kopurua[RELE_MAX];             // <= ORDUTEGI_TARTE_MAX
+    Tenporizadorea tenporizadoreak[RELE_MAX];
+    bool ondoren[RELE_MAX];
     const SentsoreDeskribapena* sentsoreak;
     uint8_t sentsore_kopurua;                   // <= SENTSORE_MAX
     float balioak[SENTSORE_MAX];
@@ -63,12 +70,17 @@ struct Agindua {
     bool piztu;                 // EGOERA aginduan: nahi den egoera
     Ordutegia ordutegia;        // ORDUTEGIA aginduan: ordutegia.gaituta barne
     int64_t mugikor_ordua_s;    // mugikorraren ordua (UTC s)
+    uint32_t iraupena_s;        // EGOERA aginduan: 0 = tenporizadorerik ez; bestela 60..86400 s (piztu egoera hainbeste denboraz)
 };
 
 // gaia: '\0' amaierakoa. edukia: EZ du '\0' amaierarik (PubSubClient-ek horrela ematen du); luzera_byte-rekin irakurtzen da.
-// Formatua zorrotza: «<0|1> <segundoak>» edo «<0|1> <segundoak>( HH:MM-HH:MM){0,4}», tarte bakarreko tarteekin.
+// Formatua zorrotza (v2), espazio bakarrekin:
+//   egoera gaia:    «<0|1> <segundoak>» edo tenporizadorea «<0|1> <segundoak> <iraupena_s>» (60..86400, bestela EDUKI_OKERRA).
+//   ordutegi gaia:  «<0|1> <segundoak>( HH:MM-HH:MM[/ddddddd]){0,4}» (7 zifra 0/1, astelehena lehena; «/» gabe = egun guztiak)
+//                   edo «<0|1> <segundoak> AHH:MM» (argi orduak; ezin da tarteekin nahastu).
 // Ordena: gaia → erlea → luzera (> AGINDU_MAX_BYTE) → formatua → zaharra → ordutegia. irteera ONDO denean bakarrik idazten da.
-// «7:00» (bi digitu ez) → EDUKI_OKERRA; «24:00», «07:00-07:00», solapatuak, 5 tarte → ORDUTEGI_OKERRA.
+// «7:00» (bi digitu ez), egunak 6 edo 8 zifra edo 0/1 ez den zifra, A + tarteak → EDUKI_OKERRA;
+// «24:00», «07:00-07:00», solapatuak, 5 tarte, «/0000000», argi orduak 01:00..20:00 kanpo → ORDUTEGI_OKERRA.
 // orain_s < 0 (ordurik ez) → ORDURIK_EZ: bestela, abiarazi ondoren NTP iritsi arte, egun batzuetako agindu
 // atxiki edo errepikatu batek pastorea itzal lezake.
 AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luzera_byte,
@@ -78,22 +90,28 @@ AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luze
 // NVS-n gordetzeko erreleen egoera
 // ---------------------------------------------------------------------------
 
-constexpr uint8_t RELE_GORDEA_BERTSIOA = 1;
-// Byteetako formatua (v1), little-endian, eremuz eremu (ez struct-aren memcpy: betegarria konpilatzailearen araberakoa da):
-//   0 bertsioa | 1 piztuta | 2 gaituta | 3 kopurua | 4..19 lau tarte (piztu_min u16, itzali_min u16) | 20..27 azken_aldaketa_s i64
-constexpr size_t RELE_GORDEA_BYTE = 28;
+constexpr uint8_t RELE_GORDEA_BERTSIOA = 2;
+// Byteetako formatua (v2), little-endian, eremuz eremu (ez struct-aren memcpy: betegarria konpilatzailearen araberakoa da):
+//    0 bertsioa | 1 piztuta | 2 gaituta | 3 kopurua | 4 mota (0 FRANJAK, 1 ARGIA) | 5..6 argi_orduak_min u16
+//    7..26 lau tarte, bakoitza 5 byte (piztu_min u16, itzali_min u16, egunak u8) | 27..34 azken_aldaketa_s i64
+//   35 tenporizadorea.aktiboa | 36 piztuta | 37 aurreko_piztuta | 38 abisua_bidalita
+//   39..46 amaiera_s i64 | 47..54 aurreko_aldaketa_s i64
+// Guztira 55 byte. v1 (28 byte, lehen fasea): 0 bertsioa | 1 piztuta | 2 gaituta | 3 kopurua | 4..19 lau tarte (piztu u16, itzali u16)
+// | 20..27 azken_aldaketa_s i64. v1 irakurtzen da eta v2-ra itzultzen da (egun guztiak, FRANJAK, tenporizadorerik gabe).
+constexpr size_t RELE_GORDEA_BYTE = 55;
 
 struct ReleGordea {
     uint8_t bertsioa;
     bool piztuta;
     Ordutegia ordutegia;
     int64_t azken_aldaketa_s;
+    Tenporizadorea tenporizadorea;
 };
 
 enum class GordeEmaitza { ONDO, MIGRATUTA, ILEGIBLEA, BERTSIO_EZEZAGUNA };
 
-// Bertsio zaharrik ez dagoen artean MIGRATUTA ez da inoiz itzultzen. Bertsioa igotzen duenak bertsio zaharraren
-// irakurketa eta proba bat gehitu behar ditu (PLAN.md).
+// MIGRATUTA: v1 irakurri da eta v2-ra itzuli da (probak/datuak/rele_gordea_v1.hex-ekin probatua). Hurrengo bertsioak
+// v1 eta v2 irakurtzen jarraitu behar du, eta proba berri bat gehitu (PLAN.md).
 GordeEmaitza rele_gordea_irakurri_bytetatik(const uint8_t* datuak, size_t luzera_byte, ReleGordea* irteera);
 // Idatzitako byteak (RELE_GORDEA_BYTE); 0 = ez da sartzen edo ordutegiaren kopurua okerra. Beti bertsio berrian idazten du.
 size_t rele_gordea_idatzi_bytetara(const ReleGordea& r, uint8_t* bufferra, size_t tamaina_byte);

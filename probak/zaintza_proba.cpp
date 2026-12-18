@@ -1,7 +1,7 @@
 // zaintza_proba.cpp — src/logika/zaintza.cpp-ren proba, ordenagailuan (plakarik gabe).
 //
 // Konpilatu eta exekutatu (Txabola_03/ karpetatik):
-//   C:\mingw64\bin\g++.exe -std=c++17 -Wall -Wextra -Werror -I src src/logika/zaintza.cpp src/logika/ordutegia.cpp probak/zaintza_proba.cpp -o probak/zaintza_proba.exe
+//   C:\mingw64\bin\g++.exe -std=c++17 -Wall -Wextra -Werror -I src src/logika/zaintza.cpp src/logika/ordutegia.cpp src/logika/eguzkia.cpp probak/zaintza_proba.cpp -o probak/zaintza_proba.exe
 //   probak/zaintza_proba.exe
 #include <stdint.h>
 #include <stdio.h>

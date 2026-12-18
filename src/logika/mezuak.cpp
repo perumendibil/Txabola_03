@@ -78,10 +78,26 @@ void gehitu_testu_markatua(Idazlea& i, const char* testua) {
     gehitu(i, "\"");
 }
 
+// «1111100»: 7 karaktere, astelehena lehena (0. bita).
+void gehitu_egunak(Idazlea& i, uint8_t egunak) {
+    char t[10] = {'"'};
+    for (uint8_t k = 0; k < 7; k++) { t[1 + k] = ((egunak >> k) & 1) ? '1' : '0'; }
+    t[8] = '"';
+    t[9] = '\0';
+    gehitu(i, t);
+}
+
+// Ordutegiaren JSON-a: FRANJAK → «tarteak» (egunekin), ARGIA → «argi_orduak» («15:00»).
 void gehitu_ordutegia(Idazlea& i, const Ordutegia& o) {
     gehitu(i, "{\"gaituta\":");
     gehitu_boolearra(i, o.gaituta);
-    gehitu(i, ",\"tarteak\":[");
+    if (o.mota == OrdutegiMota::ARGIA) {
+        gehitu(i, ",\"mota\":\"argia\",\"argi_orduak\":");
+        gehitu_minutua(i, o.argi_orduak_min);
+        gehitu(i, "}");
+        return;
+    }
+    gehitu(i, ",\"mota\":\"franjak\",\"tarteak\":[");
     uint8_t kopurua = o.kopurua < ORDUTEGI_TARTE_MAX ? o.kopurua : ORDUTEGI_TARTE_MAX;
     for (uint8_t k = 0; k < kopurua; k++) {
         if (k > 0) { gehitu(i, ","); }
@@ -89,9 +105,37 @@ void gehitu_ordutegia(Idazlea& i, const Ordutegia& o) {
         gehitu_minutua(i, o.tarteak[k].piztu_min);
         gehitu(i, ",\"itzali\":");
         gehitu_minutua(i, o.tarteak[k].itzali_min);
+        gehitu(i, ",\"egunak\":");
+        gehitu_egunak(i, o.tarteak[k].egunak);
         gehitu(i, "}");
     }
     gehitu(i, "]}");
+}
+
+// «gaur»: ESP32-k gaur beteko dituen leihoak (ordu lokala), egunik gabe.
+void gehitu_gaur(Idazlea& i, const Tartea* leihoak, uint8_t kopurua) {
+    if (kopurua > GAUR_LEIHO_MAX) { kopurua = GAUR_LEIHO_MAX; }
+    gehitu(i, "[");
+    for (uint8_t k = 0; k < kopurua; k++) {
+        if (k > 0) { gehitu(i, ","); }
+        gehitu(i, "{\"piztu\":");
+        gehitu_minutua(i, leihoak[k].piztu_min);
+        gehitu(i, ",\"itzali\":");
+        gehitu_minutua(i, leihoak[k].itzali_min);
+        gehitu(i, "}");
+    }
+    gehitu(i, "]");
+}
+
+void gehitu_tenporizadorea(Idazlea& i, const Tenporizadorea& t, bool ondoren) {
+    if (!t.aktiboa) { gehitu(i, "null"); return; }
+    gehitu(i, "{\"amaiera_s\":");
+    gehitu_i64(i, t.amaiera_s);
+    gehitu(i, ",\"piztuta\":");
+    gehitu_boolearra(i, t.piztuta);
+    gehitu(i, ",\"ondoren\":");
+    gehitu_boolearra(i, ondoren);
+    gehitu(i, "}");
 }
 
 // JSON zenbaki bat izan behar du: NaN edo infinitua ez da JSON, eta luzeegia bada (PLAN.md) null.
@@ -116,6 +160,9 @@ size_t amaitu(Idazlea& i) {
 // ---------------------------------------------------------------------------
 
 constexpr size_t TARTE_TESTU_BYTE = 11;   // «HH:MM-HH:MM»
+constexpr size_t EGUN_TESTU_BYTE = 8;     // «/ddddddd»
+constexpr size_t ARGI_TESTU_BYTE = 6;     // «AHH:MM»
+constexpr size_t IRAUPENA_MAX_DIGITUAK = 7;   // 86400 5 digitu dira; 7 arte zeroak onartzen dira, uint32_t-n gainezka egin gabe
 
 bool digitua(char c) { return c >= '0' && c <= '9'; }
 
@@ -128,6 +175,11 @@ bool amaitzen_da_honekin(const char* testua, size_t luzera_byte, const char* atz
 bool tartearen_forma_zuzena(const char* p) {
     return digitua(p[0]) && digitua(p[1]) && p[2] == ':' && digitua(p[3]) && digitua(p[4]) && p[5] == '-' &&
            digitua(p[6]) && digitua(p[7]) && p[8] == ':' && digitua(p[9]) && digitua(p[10]);
+}
+
+// «AHH:MM» forma. Barrutiak aparte begiratzen dira.
+bool argi_orduen_forma_zuzena(const char* p) {
+    return p[0] == 'A' && digitua(p[1]) && digitua(p[2]) && p[3] == ':' && digitua(p[4]) && digitua(p[5]);
 }
 
 // p[0], p[1] = ordua; p[3], p[4] = minutua (forma jada egiaztatuta). false = barrutitik kanpo.
@@ -161,13 +213,30 @@ int64_t i64_irakurri(const uint8_t* b) {
     return static_cast<int64_t>(u);
 }
 
+// v1 (lehen fasea): 28 byte. Irakurtzeko bakarrik, v2-ra itzultzeko.
+constexpr uint8_t BERTSIOA_V1 = 1;
+constexpr size_t V1_BYTE = 28;
+constexpr size_t V1_OFFSET_TARTEAK = 4;
+constexpr size_t V1_TARTE_BYTE = 4;
+constexpr size_t V1_OFFSET_AZKEN_ALDAKETA = V1_OFFSET_TARTEAK + ORDUTEGI_TARTE_MAX * V1_TARTE_BYTE;
+static_assert(V1_OFFSET_AZKEN_ALDAKETA + 8 == V1_BYTE, "v1 formatuaren byteak ez datoz bat");
+
+// v2: mapa mezuak.h-n.
 constexpr size_t OFFSET_PIZTUTA = 1;
 constexpr size_t OFFSET_GAITUTA = 2;
 constexpr size_t OFFSET_KOPURUA = 3;
-constexpr size_t OFFSET_TARTEAK = 4;
-constexpr size_t TARTE_BYTE = 4;
+constexpr size_t OFFSET_MOTA = 4;
+constexpr size_t OFFSET_ARGI_ORDUAK = 5;
+constexpr size_t OFFSET_TARTEAK = 7;
+constexpr size_t TARTE_BYTE = 5;          // piztu u16, itzali u16, egunak u8
 constexpr size_t OFFSET_AZKEN_ALDAKETA = OFFSET_TARTEAK + ORDUTEGI_TARTE_MAX * TARTE_BYTE;
-static_assert(OFFSET_AZKEN_ALDAKETA + 8 == RELE_GORDEA_BYTE, "RELE_GORDEA_BYTE ez dator bat byteen diseinuarekin");
+constexpr size_t OFFSET_TENP_AKTIBOA = OFFSET_AZKEN_ALDAKETA + 8;
+constexpr size_t OFFSET_TENP_PIZTUTA = OFFSET_TENP_AKTIBOA + 1;
+constexpr size_t OFFSET_TENP_AURREKO_PIZTUTA = OFFSET_TENP_PIZTUTA + 1;
+constexpr size_t OFFSET_TENP_ABISUA = OFFSET_TENP_AURREKO_PIZTUTA + 1;
+constexpr size_t OFFSET_TENP_AMAIERA = OFFSET_TENP_ABISUA + 1;
+constexpr size_t OFFSET_TENP_AURREKO_ALDAKETA = OFFSET_TENP_AMAIERA + 8;
+static_assert(OFFSET_TENP_AURREKO_ALDAKETA + 8 == RELE_GORDEA_BYTE, "RELE_GORDEA_BYTE ez dator bat byteen diseinuarekin");
 
 }  // namespace
 
@@ -183,6 +252,8 @@ const char* gertaera_mota_testua(GertaeraMota mota) {
         case GertaeraMota::ORDUA_LORTUA: return "ordua_lortua";
         case GertaeraMota::LEHENETSIA: return "lehenetsia";
         case GertaeraMota::BILTEGI_ERROREA: return "biltegi_errorea";
+        case GertaeraMota::TENPORIZADOREA_HASI: return "tenporizadorea_hasi";
+        case GertaeraMota::TENPORIZADOREA_AMAITU: return "tenporizadorea_amaitu";
     }
     return "ezezaguna";
 }
@@ -233,8 +304,14 @@ size_t egoera_json_idatzi(char* bufferra, size_t tamaina_byte, const EgoeraDatua
         gehitu_testu_markatua(i, d.releak[k].izena);
         gehitu(i, ",\"piztuta\":");
         gehitu_boolearra(i, d.piztuta[k]);
+        gehitu(i, ",\"abisatu_berriz_piztean\":");
+        gehitu_boolearra(i, d.releak[k].abisatu_berriz_piztean);
         gehitu(i, ",\"ordutegia\":");
         gehitu_ordutegia(i, d.ordutegiak[k]);
+        gehitu(i, ",\"gaur\":");
+        gehitu_gaur(i, d.gaur[k], d.gaur_kopurua[k]);
+        gehitu(i, ",\"tenporizadorea\":");
+        gehitu_tenporizadorea(i, d.tenporizadoreak[k], d.ondoren[k]);
         gehitu(i, "}");
     }
     gehitu(i, "],\"sentsoreak\":[");
@@ -364,7 +441,7 @@ AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luze
     // 3. Luzera: handiegiak ez dira irakurtzen
     if (edukia == nullptr || luzera_byte == 0 || luzera_byte > AGINDU_MAX_BYTE) { return AginduErrorea::EDUKI_OKERRA; }
 
-    // 4. Formatua: «<0|1> <segundoak>» (+ tarteak). Edukiak ez du '\0' amaierarik: beti luzera_byte-ra mugatuta.
+    // 4. Formatua: «<0|1> <segundoak>» (+ iraupena | + tarteak | + argi orduak). Edukiak ez du '\0' amaierarik: beti luzera_byte-ra mugatuta.
     if (luzera_byte < 2 || (edukia[0] != '0' && edukia[0] != '1') || edukia[1] != ' ') { return AginduErrorea::EDUKI_OKERRA; }
     Ordutegia ordutegia = {};
     ordutegia.gaituta = (edukia[0] == '1');
@@ -382,21 +459,54 @@ AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luze
 
     bool barrutitik_kanpo = false;
     uint8_t tarte_kopurua = 0;
-    if (mota == AginduMota::EGOERA) {
-        if (pos != luzera_byte) { return AginduErrorea::EDUKI_OKERRA; }
+    bool argia = false;           // «AHH:MM» irakurri da; ezer ezin da hurrengo
+    uint32_t iraupena_s = 0;
+    if (mota == AginduMota::EGOERA && pos < luzera_byte) {
+        // Tenporizadorea: «<0|1> <segundoak> <iraupena_s>»
+        if (edukia[pos] != ' ') { return AginduErrorea::EDUKI_OKERRA; }
+        pos++;
+        size_t iraupen_digituak = 0;
+        while (pos < luzera_byte && digitua(edukia[pos])) {
+            if (iraupen_digituak >= IRAUPENA_MAX_DIGITUAK) { return AginduErrorea::EDUKI_OKERRA; }
+            iraupena_s = iraupena_s * 10 + static_cast<uint32_t>(edukia[pos] - '0');
+            pos++;
+            iraupen_digituak++;
+        }
+        if (iraupen_digituak == 0 || pos != luzera_byte || iraupena_s < TENPORIZADORE_MIN_S || iraupena_s > TENPORIZADORE_MAX_S) {
+            return AginduErrorea::EDUKI_OKERRA;
+        }
     }
-    while (pos < luzera_byte) {
-        // Tarte bakoitza: espazio bat + «HH:MM-HH:MM»; ez da espazio gehigarririk onartzen, ezta amaieran ere.
-        if (edukia[pos] != ' ' || luzera_byte - pos < 1 + TARTE_TESTU_BYTE) { return AginduErrorea::EDUKI_OKERRA; }
+    while (mota == AginduMota::ORDUTEGIA && pos < luzera_byte) {
+        // Elementu bakoitza: espazio bat + «HH:MM-HH:MM[/ddddddd]» edo «AHH:MM»; ez da espazio gehigarririk onartzen, ezta amaieran ere.
+        if (edukia[pos] != ' ' || argia) { return AginduErrorea::EDUKI_OKERRA; }
+        const size_t geratzen = luzera_byte - pos - 1;
         const char* p = edukia + pos + 1;
-        if (!tartearen_forma_zuzena(p)) { return AginduErrorea::EDUKI_OKERRA; }
+        if (geratzen >= 1 && p[0] == 'A') {
+            if (tarte_kopurua > 0 || geratzen < ARGI_TESTU_BYTE || !argi_orduen_forma_zuzena(p)) { return AginduErrorea::EDUKI_OKERRA; }
+            if (!minutua_irakurri(p + 1, p + 4, &ordutegia.argi_orduak_min)) { barrutitik_kanpo = true; }
+            argia = true;
+            pos += 1 + ARGI_TESTU_BYTE;
+            continue;
+        }
+        if (geratzen < TARTE_TESTU_BYTE || !tartearen_forma_zuzena(p)) { return AginduErrorea::EDUKI_OKERRA; }
         Tartea tartea = {};
         bool piztu_ondo = minutua_irakurri(p, p + 3, &tartea.piztu_min);
         bool itzali_ondo = minutua_irakurri(p + 6, p + 9, &tartea.itzali_min);
         if (!piztu_ondo || !itzali_ondo) { barrutitik_kanpo = true; }
+        pos += 1 + TARTE_TESTU_BYTE;
+        tartea.egunak = EGUN_GUZTIAK;   // «/» gabe: lehen faseko agindua, egun guztiak
+        if (pos < luzera_byte && edukia[pos] == '/') {
+            if (luzera_byte - pos < EGUN_TESTU_BYTE) { return AginduErrorea::EDUKI_OKERRA; }
+            tartea.egunak = 0;
+            for (uint8_t k = 0; k < 7; k++) {
+                const char c = edukia[pos + 1 + k];
+                if (c != '0' && c != '1') { return AginduErrorea::EDUKI_OKERRA; }
+                if (c == '1') { tartea.egunak = static_cast<uint8_t>(tartea.egunak | (1u << k)); }
+            }
+            pos += EGUN_TESTU_BYTE;   // zifra gehiago badaude, begiztaren hasierako «espazioa» egiaztapenak baztertzen ditu
+        }
         if (tarte_kopurua < ORDUTEGI_TARTE_MAX) { ordutegia.tarteak[tarte_kopurua] = tartea; }
         tarte_kopurua++;   // AGINDU_MAX_BYTE-k mugatzen du: uint8_t ez da gainezka egiten
-        pos += 1 + TARTE_TESTU_BYTE;
     }
 
     // 5. Agindu zaharra (mugikorraren ordua ESP32-renetik urrun). Ordurik gabe ezin da jakin: baztertu.
@@ -408,6 +518,7 @@ AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luze
     if (mota == AginduMota::ORDUTEGIA) {
         if (barrutitik_kanpo || tarte_kopurua > ORDUTEGI_TARTE_MAX) { return AginduErrorea::ORDUTEGI_OKERRA; }
         ordutegia.kopurua = tarte_kopurua;
+        if (argia) { ordutegia.mota = OrdutegiMota::ARGIA; }   // tarte_kopurua 0 da (nahasketa 4. urratsean baztertu da)
         if (!ordutegia_baliozkoa(ordutegia)) { return AginduErrorea::ORDUTEGI_OKERRA; }
     }
 
@@ -416,6 +527,7 @@ AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luze
     irteera->piztu = ordutegia.gaituta;
     irteera->ordutegia = ordutegia;
     irteera->mugikor_ordua_s = mugikor_ordua_s;
+    irteera->iraupena_s = iraupena_s;
     return AginduErrorea::ONDO;
 }
 
@@ -423,12 +535,12 @@ AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luze
 // NVS-ko erreleen egoera
 // ---------------------------------------------------------------------------
 
-GordeEmaitza rele_gordea_irakurri_bytetatik(const uint8_t* datuak, size_t luzera_byte, ReleGordea* irteera) {
-    if (datuak == nullptr || luzera_byte == 0) { return GordeEmaitza::ILEGIBLEA; }
-    if (datuak[0] != RELE_GORDEA_BERTSIOA) { return GordeEmaitza::BERTSIO_EZEZAGUNA; }
-    if (luzera_byte != RELE_GORDEA_BYTE) { return GordeEmaitza::ILEGIBLEA; }
-    if (datuak[OFFSET_PIZTUTA] > 1 || datuak[OFFSET_GAITUTA] > 1) { return GordeEmaitza::ILEGIBLEA; }
+namespace {
 
+// v1 → v2: tarte guztiak egun guztietarako, FRANJAK, tenporizadorerik gabe (PLAN-fase2.md, 5. puntua).
+GordeEmaitza v1_irakurri(const uint8_t* datuak, size_t luzera_byte, ReleGordea* irteera) {
+    if (luzera_byte != V1_BYTE) { return GordeEmaitza::ILEGIBLEA; }
+    if (datuak[OFFSET_PIZTUTA] > 1 || datuak[OFFSET_GAITUTA] > 1) { return GordeEmaitza::ILEGIBLEA; }
     ReleGordea r = {};
     r.bertsioa = RELE_GORDEA_BERTSIOA;
     r.piztuta = datuak[OFFSET_PIZTUTA] == 1;
@@ -436,11 +548,53 @@ GordeEmaitza rele_gordea_irakurri_bytetatik(const uint8_t* datuak, size_t luzera
     r.ordutegia.kopurua = datuak[OFFSET_KOPURUA];
     if (r.ordutegia.kopurua > ORDUTEGI_TARTE_MAX) { return GordeEmaitza::ILEGIBLEA; }
     for (uint8_t k = 0; k < r.ordutegia.kopurua; k++) {
+        const uint8_t* p = datuak + V1_OFFSET_TARTEAK + k * V1_TARTE_BYTE;
+        r.ordutegia.tarteak[k].piztu_min = u16_irakurri(p);
+        r.ordutegia.tarteak[k].itzali_min = u16_irakurri(p + 2);
+        r.ordutegia.tarteak[k].egunak = EGUN_GUZTIAK;
+    }
+    r.azken_aldaketa_s = i64_irakurri(datuak + V1_OFFSET_AZKEN_ALDAKETA);
+    if (!ordutegia_baliozkoa(r.ordutegia)) { return GordeEmaitza::ILEGIBLEA; }
+    *irteera = r;
+    return GordeEmaitza::MIGRATUTA;
+}
+
+}  // namespace
+
+GordeEmaitza rele_gordea_irakurri_bytetatik(const uint8_t* datuak, size_t luzera_byte, ReleGordea* irteera) {
+    if (datuak == nullptr || luzera_byte == 0) { return GordeEmaitza::ILEGIBLEA; }
+    if (datuak[0] == BERTSIOA_V1) { return v1_irakurri(datuak, luzera_byte, irteera); }
+    if (datuak[0] != RELE_GORDEA_BERTSIOA) { return GordeEmaitza::BERTSIO_EZEZAGUNA; }
+    if (luzera_byte != RELE_GORDEA_BYTE) { return GordeEmaitza::ILEGIBLEA; }
+    // Boolearrak 0 edo 1: beste edozein balio hondatutako memoria da.
+    const size_t boolearrak[] = {OFFSET_PIZTUTA, OFFSET_GAITUTA, OFFSET_TENP_AKTIBOA, OFFSET_TENP_PIZTUTA,
+                                 OFFSET_TENP_AURREKO_PIZTUTA, OFFSET_TENP_ABISUA};
+    for (size_t offset : boolearrak) {
+        if (datuak[offset] > 1) { return GordeEmaitza::ILEGIBLEA; }
+    }
+    if (datuak[OFFSET_MOTA] > static_cast<uint8_t>(OrdutegiMota::ARGIA)) { return GordeEmaitza::ILEGIBLEA; }
+
+    ReleGordea r = {};
+    r.bertsioa = RELE_GORDEA_BERTSIOA;
+    r.piztuta = datuak[OFFSET_PIZTUTA] == 1;
+    r.ordutegia.gaituta = datuak[OFFSET_GAITUTA] == 1;
+    r.ordutegia.kopurua = datuak[OFFSET_KOPURUA];
+    if (r.ordutegia.kopurua > ORDUTEGI_TARTE_MAX) { return GordeEmaitza::ILEGIBLEA; }
+    r.ordutegia.mota = static_cast<OrdutegiMota>(datuak[OFFSET_MOTA]);
+    r.ordutegia.argi_orduak_min = u16_irakurri(datuak + OFFSET_ARGI_ORDUAK);
+    for (uint8_t k = 0; k < r.ordutegia.kopurua; k++) {
         const uint8_t* p = datuak + OFFSET_TARTEAK + k * TARTE_BYTE;
         r.ordutegia.tarteak[k].piztu_min = u16_irakurri(p);
         r.ordutegia.tarteak[k].itzali_min = u16_irakurri(p + 2);
+        r.ordutegia.tarteak[k].egunak = p[4];
     }
     r.azken_aldaketa_s = i64_irakurri(datuak + OFFSET_AZKEN_ALDAKETA);
+    r.tenporizadorea.aktiboa = datuak[OFFSET_TENP_AKTIBOA] == 1;
+    r.tenporizadorea.piztuta = datuak[OFFSET_TENP_PIZTUTA] == 1;
+    r.tenporizadorea.aurreko_piztuta = datuak[OFFSET_TENP_AURREKO_PIZTUTA] == 1;
+    r.tenporizadorea.abisua_bidalita = datuak[OFFSET_TENP_ABISUA] == 1;
+    r.tenporizadorea.amaiera_s = i64_irakurri(datuak + OFFSET_TENP_AMAIERA);
+    r.tenporizadorea.aurreko_aldaketa_s = i64_irakurri(datuak + OFFSET_TENP_AURREKO_ALDAKETA);
     if (!ordutegia_baliozkoa(r.ordutegia)) { return GordeEmaitza::ILEGIBLEA; }
     *irteera = r;
     return GordeEmaitza::ONDO;
@@ -453,11 +607,20 @@ size_t rele_gordea_idatzi_bytetara(const ReleGordea& r, uint8_t* bufferra, size_
     bufferra[OFFSET_PIZTUTA] = r.piztuta ? 1 : 0;
     bufferra[OFFSET_GAITUTA] = r.ordutegia.gaituta ? 1 : 0;
     bufferra[OFFSET_KOPURUA] = r.ordutegia.kopurua;
+    bufferra[OFFSET_MOTA] = static_cast<uint8_t>(r.ordutegia.mota);
+    u16_idatzi(bufferra + OFFSET_ARGI_ORDUAK, r.ordutegia.argi_orduak_min);
     for (uint8_t k = 0; k < r.ordutegia.kopurua; k++) {
         uint8_t* p = bufferra + OFFSET_TARTEAK + k * TARTE_BYTE;
         u16_idatzi(p, r.ordutegia.tarteak[k].piztu_min);
         u16_idatzi(p + 2, r.ordutegia.tarteak[k].itzali_min);
+        p[4] = r.ordutegia.tarteak[k].egunak;
     }
     i64_idatzi(bufferra + OFFSET_AZKEN_ALDAKETA, r.azken_aldaketa_s);
+    bufferra[OFFSET_TENP_AKTIBOA] = r.tenporizadorea.aktiboa ? 1 : 0;
+    bufferra[OFFSET_TENP_PIZTUTA] = r.tenporizadorea.piztuta ? 1 : 0;
+    bufferra[OFFSET_TENP_AURREKO_PIZTUTA] = r.tenporizadorea.aurreko_piztuta ? 1 : 0;
+    bufferra[OFFSET_TENP_ABISUA] = r.tenporizadorea.abisua_bidalita ? 1 : 0;
+    i64_idatzi(bufferra + OFFSET_TENP_AMAIERA, r.tenporizadorea.amaiera_s);
+    i64_idatzi(bufferra + OFFSET_TENP_AURREKO_ALDAKETA, r.tenporizadorea.aurreko_aldaketa_s);
     return RELE_GORDEA_BYTE;
 }
