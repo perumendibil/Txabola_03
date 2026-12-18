@@ -19,6 +19,7 @@
 #include "src/logika/eguzkia.h"
 #include "src/logika/mezuak.h"
 #include "src/logika/ordutegia.h"
+#include "src/logika/tenporizadorea.h"
 #include "src/logika/zaintza.h"
 #include "src/plaka/biltegia.h"
 #include "src/plaka/releak.h"
@@ -145,6 +146,49 @@ static void abisua_gehitu(const char* formatua, ...) {
     }
     strcpy(abisu_ilara[abisu_kopurua], testua);   // testua ez da ABISU_TESTU_MAX_BYTE baino luzeagoa (vsnprintf-ek mozten du)
     abisu_kopurua++;
+}
+
+// Tenporizadorearen segurtasun-abisuak (5 min lehenago eta berriz piztean): ilararen hasieran, eta ez dira eguneko
+// mugan (ABISU_MAX_EGUNEKO) kontatzen: ezin dira ohiko abisuek bete duten muga batengatik galdu (esi elektrikoa).
+// Informatzeko bakarrik dira: errelea ez dute inoiz atzeratzen, bidali ala ez.
+// Tenporizadorearen aurre-abisua: bi lekutan erabiltzen da (gehitu eta, zaharkituta badago, kendu), testu bera izan dadin.
+#define AURRE_ABISU_FORMATUA "%s 5 min barru berriz piztuko da (tenporizadorea)"
+
+// Ilaran bidali gabe dagoen abisu bat kentzen du (testu berdina). Lehena bazen, bere saiakerak ere bai.
+static void abisua_kendu(const char* testua) {
+    for (uint8_t j = 0; j < abisu_kopurua; j++) {
+        if (strcmp(abisu_ilara[j], testua) != 0) { continue; }
+        memmove(abisu_ilara[j], abisu_ilara[j + 1], sizeof(abisu_ilara[0]) * (abisu_kopurua - j - 1));
+        abisu_kopurua--;
+        if (j == 0) { abisu_saiakerak = 0; }
+        return;
+    }
+}
+
+static void abisua_gehitu_lehentasunez(const char* formatua, ...) __attribute__((format(printf, 1, 2)));
+static void abisua_gehitu_lehentasunez(const char* formatua, ...) {
+    char testua[ABISU_TESTU_MAX_BYTE];
+    va_list argumentuak;
+    va_start(argumentuak, formatua);
+    vsnprintf(testua, sizeof(testua), formatua, argumentuak);
+    va_end(argumentuak);
+
+    // Kopia batean probatzen da, benetako kontagailua ez ukitzeko: hemen jakiteko bakarrik, serietik esateko.
+    AbisuKontua kontua = {};
+    kontua.eguna_kodea = abisu_kontua_rtc.eguna_kodea;
+    kontua.kopurua = static_cast<uint8_t>(abisu_kontua_rtc.kopurua);
+    if (!abisua_onartu(&kontua, ordua_utc_s())) {
+        Serial.printf("[ino] eguneko abisu muga (%u) beteta, baina segurtasun-abisu hau bidaliko da: %s\n", ABISU_MAX_EGUNEKO, testua);
+    }
+    if (abisu_kopurua >= ABISU_ILARA_LUZERA) {
+        Serial.printf("[ino] abisuen ilara beteta (%u): azkena baztertu da: %s\n", ABISU_ILARA_LUZERA, abisu_ilara[abisu_kopurua - 1]);
+        abisu_kopurua--;
+    }
+    memmove(abisu_ilara[1], abisu_ilara[0], sizeof(abisu_ilara[0]) * abisu_kopurua);
+    strcpy(abisu_ilara[0], testua);   // vsnprintf-ek ABISU_TESTU_MAX_BYTE-ra mozten du
+    abisu_kopurua++;
+    abisu_saiakerak = 0;              // lehen abisua beste bat da orain: bere saiakerak hutsetik
+    Serial.printf("[ino] segurtasun-abisua ilararen hasieran: %s\n", testua);
 }
 
 static void gertaera_gehitu(GertaeraMota mota, int16_t xehetasuna, uint32_t iraupena_s) {
@@ -366,8 +410,16 @@ void setup() {
 
     // 6. Abiarazte-gertaera eta abisua; erregistroa gorde
     gertaera_gehitu(GertaeraMota::ABIARAZTEA, static_cast<int16_t>(motiboa), 0);
-    abisua_gehitu("Txabola abiarazi da: %s (#%lu)", abiarazte_motiboa_testua(static_cast<int16_t>(motiboa)),
-                  static_cast<unsigned long>(abiarazteak.zenbakia));
+    // Berrabiaraztea tenporizadore baten erdian izan bada ere, abisuak dio pastorea nola geratu den (Codex, 3. fasea):
+    // horrela ez dago hesiak korrontea berreskuratzeko modurik inork jakin gabe.
+    char egoerak[48] = "";
+    for (uint8_t i = 0; i < RELE_KOPURUA; i++) {
+        if (!RELEAK[i].abisatu_berriz_piztean) { continue; }
+        const size_t n = strlen(egoerak);
+        snprintf(egoerak + n, sizeof(egoerak) - n, ". %s: %s", RELEAK[i].izena, gordea[i].piztuta ? "piztuta" : "itzalita");
+    }
+    abisua_gehitu("Txabola abiarazi da: %s (#%lu)%s", abiarazte_motiboa_testua(static_cast<int16_t>(motiboa)),
+                  static_cast<unsigned long>(abiarazteak.zenbakia), egoerak);
     erregistroa_gorde();
 
     // 7. Konexioaren egoera; berrabiarazte jarraien kontagailua NVS-tik
@@ -413,7 +465,14 @@ static void aginduak_prozesatu(int64_t orain_s) {
             continue;
         }
         ReleGordea& g = gordea[ag.rele_indizea];
-        if (ag.mota == AginduMota::EGOERA) {
+        if (ag.mota == AginduMota::EGOERA && ag.iraupena_s > 0) {
+            // Ordua beti dago hemen (agindua_irakurri-k ORDURIK_EZ ematen du bestela). hasi()-k egoera eta azken aldaketa jartzen ditu.
+            tenporizadorea_hasi(&g.tenporizadorea, &g.piztuta, &g.azken_aldaketa_s, ag.piztu, orain_s, ag.iraupena_s);
+            gertaera_gehitu(GertaeraMota::TENPORIZADOREA_HASI, ag.rele_indizea, ag.iraupena_s);
+            Serial.printf("[ino] tenporizadorea hasi da: %s %s %lu s\n", RELEAK[ag.rele_indizea].id,
+                          ag.piztu ? "piztuta" : "itzalita", static_cast<unsigned long>(ag.iraupena_s));
+        } else if (ag.mota == AginduMota::EGOERA) {
+            tenporizadorea_utzi(&g.tenporizadorea);   // eskuzko agindu batek tenporizadorea bertan behera uzten du
             g.piztuta = ag.piztu;   // egoera bakarrik; ordutegiak ez du ezer aldatzen
         } else {
             g.ordutegia = ag.ordutegia;   // egoera ez da aldatzen: ordutegia hurrengo aldaketan jarduten da
@@ -427,9 +486,27 @@ static void aginduak_prozesatu(int64_t orain_s) {
     }
 }
 
-// 2. Ordutegiak. Ordua badago bakarrik; ordurik gabe errele nahiak ez du aldatzen.
+// ARGIA moduko lehen ebaluazioan, eguzkia_kalkulatu-k zenbat tardatzen duen neurtzen da (double softwarez doa ESP32-n).
+static void eguzkia_neurtu(int64_t orain_s) {
+    static bool neurtuta = false;
+    if (neurtuta) { return; }
+    neurtuta = true;
+    const OrduLokala o = utc_lokalera(orain_s);
+    const uint32_t hasiera_us = micros();
+    const EguzkiOrduak eo = eguzkia_kalkulatu(o.urtea, o.hila_1_12, o.eguna_1_31, KOKAPENA);
+    const uint32_t iraupena_us = micros() - hasiera_us;
+    Serial.printf("[ino] eguzkia_kalkulatu: %lu us (baliozkoa: %d)\n", static_cast<unsigned long>(iraupena_us), eo.baliozkoa ? 1 : 0);
+}
+
+// 2. Ordutegiak eta tenporizadoreak. Ordua badago bakarrik; ordurik gabe errele nahiak ez du aldatzen.
+// Tenporizadorea aktibo dagoen bitartean, errele horren ordutegia ez da ebaluatzen.
 static void ordutegiak_ebaluatu(int64_t orain_s) {
     if (orain_s == -1) { return; }
+    // Segundoan behin nahikoa da (ordua segundoka aldatzen da): ARGIA moduan eguzkia 8 dataz kalkulatzen da ebaluazio
+    // bakoitzean, eta 5 ms-ko bukle bakoitzean egiteak CPUa alferrik hartuko luke (Codex, 3. fasea).
+    static int64_t azken_ebaluazioa_s = -1;
+    if (orain_s == azken_ebaluazioa_s) { return; }
+    azken_ebaluazioa_s = orain_s;
     for (uint8_t i = 0; i < RELE_KOPURUA; i++) {
         ReleGordea& g = gordea[i];
         if (g.azken_aldaketa_s == ALDAKETA_EZEZAGUNA) {
@@ -437,13 +514,48 @@ static void ordutegiak_ebaluatu(int64_t orain_s) {
             g.azken_aldaketa_s = orain_s;
             rele_gorde(i);
         }
+        if (g.ordutegia.mota == OrdutegiMota::ARGIA) { eguzkia_neurtu(orain_s); }
+
+        // «Berriz piztuta» abisua: tenporizadoreak itzalita zeukan, eta amaitu ondoren ordutegiak/aurreko egoerak piztuta uzten du.
+        bool berriz_piztu_abisua = false;
+        if (g.tenporizadorea.aktiboa) {
+            const bool ondoren = tenporizadorea_ondoren(g.tenporizadorea, g.ordutegia, KOKAPENA);
+            const bool tenporizadorea_itzalita = !g.tenporizadorea.piztuta;   // amaitzean desaktibatzen da, baina eremua ez da aldatzen
+            const TenporizadoreEkintza e =
+                tenporizadorea_ebaluatu(&g.tenporizadorea, &g.piztuta, &g.azken_aldaketa_s, ondoren, orain_s);
+            if (e == TenporizadoreEkintza::ABISATU_AURRETIK) {
+                if (RELEAK[i].abisatu_berriz_piztean) {
+                    abisua_gehitu_lehentasunez(AURRE_ABISU_FORMATUA, RELEAK[i].izena);
+                }
+                Serial.printf("[ino] tenporizadorea: %s 5 min barru amaitzen da\n", RELEAK[i].id);
+                rele_gorde(i);   // abisua_bidalita gordetzen da: berrabiarazteak ez du errepikatzen
+                continue;
+            }
+            if (e == TenporizadoreEkintza::EZER_EZ) { continue; }
+            // AMAITU: egoera aurrekora itzuli da; ordutegia ohi bezala ebaluatzen da behean.
+            gertaera_gehitu(GertaeraMota::TENPORIZADOREA_AMAITU, i, 0);
+            Serial.printf("[ino] tenporizadorea amaitu da: %s\n", RELEAK[i].id);
+            berriz_piztu_abisua = RELEAK[i].abisatu_berriz_piztean && tenporizadorea_itzalita;
+            rele_gorde(i);
+            egoera_aldatuta = true;
+        }
+
         const Ekintza ekintza = ordutegia_ebaluatu(g.ordutegia, orain_s, g.azken_aldaketa_s, KOKAPENA);
-        if (ekintza == Ekintza::EZER_EZ) { continue; }
-        g.piztuta = (ekintza == Ekintza::PIZTU);
-        g.azken_aldaketa_s = orain_s;
-        rele_gorde(i);
-        egoera_aldatuta = true;
-        Serial.printf("[ino] ordutegiak %s %s\n", RELEAK[i].id, g.piztuta ? "piztu du" : "itzali du");
+        if (ekintza != Ekintza::EZER_EZ) {
+            g.piztuta = (ekintza == Ekintza::PIZTU);
+            g.azken_aldaketa_s = orain_s;
+            rele_gorde(i);
+            egoera_aldatuta = true;
+            Serial.printf("[ino] ordutegiak %s %s\n", RELEAK[i].id, g.piztuta ? "piztu du" : "itzali du");
+        }
+        // Ordutegiaren ondorengo egoera behin-betikoa da hemen: piztuta badago, abisua.
+        if (berriz_piztu_abisua && g.piztuta) {
+            // Aurre-abisua oraindik bidali gabe badago (internetik gabe), zaharkituta dago: ez bidali «berriz piztuta»-ren ondoren.
+            char aurrekoa[ABISU_TESTU_MAX_BYTE];
+            snprintf(aurrekoa, sizeof(aurrekoa), AURRE_ABISU_FORMATUA, RELEAK[i].izena);
+            abisua_kendu(aurrekoa);
+            abisua_gehitu_lehentasunez("%s berriz piztuta: tenporizadorea amaitu da", RELEAK[i].izena);
+        }
     }
 }
 
@@ -488,12 +600,18 @@ static void ordua_serieratu(int64_t orain_s) {
 }
 
 static void egoera_argitaratu(int64_t orain_s) {
-    EgoeraDatuak d = {};
+    // Estatikoa: EgoeraDatuak 1 KB baino handiagoa da eta loopTask-en pila 8 KB da. Ez da berrezartzen: errele bakoitzaren
+    // eremu guztiak behean berridazten dira, eta gainerakoak ez dira irakurtzen (kopuruek mugatzen dute).
+    static EgoeraDatuak d;   // > 1 KB: ez loopTask-en pilan (8 KB)
+    d = EgoeraDatuak{};      // dei bakoitzean zerotik: aurreko argitalpeneko datu zaharrik ez
     d.releak = RELEAK;
     d.rele_kopurua = RELE_KOPURUA;
     for (uint8_t i = 0; i < RELE_KOPURUA; i++) {
         d.piztuta[i] = rele_piztuta(i);   // pinak benetan duena, ez nahia: app-ak baieztapena bakarrik ikusten du
         d.ordutegiak[i] = gordea[i].ordutegia;
+        d.gaur_kopurua[i] = gaurko_leihoak(gordea[i].ordutegia, orain_s, KOKAPENA, d.gaur[i], GAUR_LEIHO_MAX);
+        d.tenporizadoreak[i] = gordea[i].tenporizadorea;
+        d.ondoren[i] = gordea[i].tenporizadorea.aktiboa && tenporizadorea_ondoren(gordea[i].tenporizadorea, gordea[i].ordutegia, KOKAPENA);
     }
     d.sentsoreak = SENTSOREAK;
     d.sentsore_kopurua = SENTSORE_KOPURUA;

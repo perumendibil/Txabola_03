@@ -8,18 +8,22 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 ## Siguiente paso exacto (2026-12-18, al cortar la sesión)
 
-- **Tarea en curso:** fase 3 de `PLAN-fase2-tareas.md` (tarea 8: unir en el `.ino` el temporizador, `gaur`, los avisos con prioridad y el contrato v2). Fases 0, 1 y 2 terminadas el 2026-12-18:
-  - Fase 2: días (`Tartea::egunak`), sol (`src/logika/eguzkia.*`, comparado con timeanddate.com para Bilbao: 46 s de diferencia máxima), modo horas de luz (`OrdutegiMota::ARGIA`), temporizador (`src/logika/tenporizadorea.*`), contrato v2 (`AGINDU_MAX_BYTE` 128, `JSON_BERTSIOA` 2, `MEZU_MAX_BYTE` 7680 para un peor caso de 6980 B) y NVS v2 (55 B, migración desde v1 probada con `probak/datuak/rele_gordea_v1.hex`).
-  - Todas las pruebas del PC pasan (5 programas). Compila sin avisos: flash 84 %, RAM 17 %.
-  - **El `.ino` todavía no usa el temporizador ni `gaur` (tarea 8): no grabar este firmware en la placa hasta terminar la fase 3.**
-  - Fallan 10 pruebas de la app (`node --test`), porque `probak/datuak/` ya es v2. Las arreglan las tareas 9 y 10.
-- **Al retomar:** la tarea 8 con un `codigo-escritor`, y Codex al final de la fase 3.
-- **Arreglos de la fase 2 (Claude y Codex):**
-  - `GAUR_LEIHO_MAX` = 8, no 4: con días, una franja da dos ventanas el mismo día.
-  - En el hueco de marzo manda el cambio más tardío en hora local; antes dependía del orden de las franjas. Probado: con la regla antigua, la prueba nueva fallaba.
-- **Descartados de Codex (fase 2):**
-  - El `.ino` no usa el temporizador ni `gaur`: es la tarea 8, como estaba previsto.
-  - Desbordamiento de `int64` con un reloj en el año 292 000 millones: imposible por NTP.
+- **Tarea en curso:** fase 4 de `PLAN-fase2-tareas.md` (tareas 9, 10 y 11: `docs/logika.mjs` v2, simulador v2, interfaz). Fases 0–3 terminadas el 2026-12-18.
+  - **Fase 3:** el `.ino` une la lógica de la fase 2:
+    - temporizador por orden con duración (una orden sin duración lo cancela); mientras dura, el horario del relé no actúa;
+    - avisos de seguridad del pastor («5 min antes» y «berriz piztuta») al principio de la cola y sin contar para el máximo diario;
+    - `gaur`, el temporizador y `ondoren` en `egoera`;
+    - medida de `eguzkia_kalkulatu` por el serie.
+    - Compila sin avisos: flash 85 %, RAM 18 %.
+  - **Arreglos tras Codex (fase 3):**
+    - un aviso «5 min antes» sin enviar se quita de la cola al poner el de «berriz piztuta»;
+    - el aviso de arranque dice el estado del pastor (por si se reinicia en mitad de un temporizador);
+    - los horarios se evalúan una vez por segundo (antes, en cada vuelta de 5 ms y con el sol 8 veces).
+  - **Descartados de Codex (fase 3):** un aviso que podría repetirse tras un fallo de NVS seguido de un corte de luz (mejor dos que ninguno); un aviso normal que gana reintentos cuando se le adelanta uno de seguridad.
+  - **Ya se puede grabar en la placa** para las pruebas P1–P5 (con el energizador desconectado). Antes hay que rellenar `src/sekretuak.h`.
+  - Fallan 10 pruebas de la app hasta las tareas 9 y 10.
+- **Al retomar:** las tareas 9 (`logika.mjs` v2) y 10 (simulador v2) a la vez; después, la 11 (interfaz con `web-premium`).
+- **Pruebas en la placa propuestas por Codex (fase 3):** ver «Pruebas del temporizador en la placa», más abajo.
 - **Para el README:** compilar con «Core Debug Level: None»: con Debug o Verbose, `HTTPClient` imprime la URL de ntfy y la de healthchecks.io, que son secretas.
 - **healthchecks.io configurado por el usuario (2026-12-18):** check «Txabola» con periodo de 5 min, gracia de 25 min y descripción en euskera; integración con ntfy en el tema secreto del usuario, con prioridad alta para «down». **Comprobado:** el aviso de prueba llegó al iPhone. Falta poner la URL de ping en `LATIDO_URL` y el mismo tema en `NTFY_GAIA` de `src/sekretuak.h`, mejor al final de la fase 2, cuando `sekretuak_adibidea.h` tenga todos los campos.
 - **Descartado de Codex (fase 1):** un servidor que manda la cabecera byte a byte podría alargar la llamada más de 60 s. Es el mismo criterio que para ntfy: va por TLS a un servicio conocido, y el watchdog reinicia con el estado guardado.
@@ -59,6 +63,14 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 | `docs/sarea.mjs` + `docs/vendor/mqtt.esm.js` | Escrito | `node --test probak/sarea.test.mjs`: 22 de 22, contra el broker local (aedes 2.1.0 + ws 8.23.3): conexión, contraseña mala sin reintentos, dos clientes con el mismo usuario, broker caído y vuelta, orden sin conexión no se reenvía, PUBACK 0x87 → `baimenik ez`, de punta a punta con el simulador. MQTT.js 5.18.0, `dist/mqtt.esm.js`, SHA-256 `005a663c00ab094c67e2a03b7fd9e062704471241bab0162984a06d5c59ad0b7`. Sin probar contra EMQX (WSS real y códigos que devuelve al denegar) |
 | `probak/esp32_simulatua.*`, `probak/broker_lokala.mjs` | Escritos | Lector de órdenes con los casos de `mezuak_proba.cpp`; escribe `egoera` y `erantzuna` iguales a `probak/datuak/`; abierto en un navegador real (Playwright) contra el broker local. No imita los 2 s entre cambios, la NVS ni eventos nuevos del registro |
 | Interfaz de la app (`docs/index.html`, `itxura.css`, `interfazea.js`, `aurkezpena.mjs`, `sw.js`, `manifest.webmanifest`, `ikonoak/`, `letrak/`) | Escrita | `node --test probak/aurkezpena.test.mjs` 6 de 6 (total app: 37 + 22). De punta a punta en Chromium (Playwright) contra el broker local y el simulador: contraseña mala → error junto al campo y nada guardado; sesión guardada → entra sola; interruptor → «Pizten…» con rayas → confirmado; ordutegi con franjas que se tocan → error en su franja y foco; guardar → confirmado y editor cerrado; mismo horario otra vez → espera confirmación; simulador desconectado (LWT) → «Lineaz kanpo» e interruptores cerrados; `?broker=` ajeno → ignorado; service worker activo con 17 archivos en caché. `verificar.js`: 0 vetos y 0 avisos en escritorio y móvil. Sin probar en un móvil real ni contra EMQX |
+
+## Pruebas del temporizador en la placa (propuestas por Codex, fase 3; con una carga de prueba en el relé, nunca el energizador)
+
+1. Pastor encendido y sin horario; `0 T 360` → se apaga; a los ~60 s, «5 min barru…»; a los ~360 s, «tenporizadorea amaitu da: pastor», «berriz piztuta» y el relé encendido.
+2. Pastor apagado; `1 T 120` → se enciende y se apaga a los 120 s, sin avisos de seguridad.
+3. Luz con una franja que empieza dentro de 3 min; 30 s antes, `0 T 180` → el horario no la enciende durante el temporizador; al acabar, sí.
+4. Pastor encendido; `0 T 600`; a los 10 s, desenchufar y volver a enchufar → sigue apagado, sin un temporizador nuevo; al pasar el final, un solo «amaitu da» y encendido. El aviso de arranque dice «Pastorea: itzalita».
+5. Sin wifi, `0 T 360` → al volver el wifi llega solo «berriz piztuta» (el «5 min antes» se ha quitado).
 
 ## Qué no funciona o no se ha probado
 
