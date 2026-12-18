@@ -1,0 +1,71 @@
+# Txabola_03
+
+Un ESP32 en la cuadra controla dos relés: **Pastorea** (el energizador de la valla eléctrica, GPIO2) y **Oilo argia** (la luz del gallinero, GPIO4). Cumple sus horarios él solo aunque no haya internet y guarda en su memoria el estado, los horarios y un registro de eventos. Habla MQTT con EMQX Serverless, manda avisos al móvil con ntfy.sh y avisa con healthchecks.io si deja de dar señal. Una app web instalable (en `docs/`, publicada con GitHub Pages, textos en euskera) deja a la familia ver el estado, encender y apagar, poner temporizadores y cambiar los horarios.
+
+## ⚠ Seguridad de la valla
+
+- **Para trabajar en la valla, desconecta el energizador de la corriente a mano.** No te fíes de la app.
+  - Un horario o el final de un temporizador vuelven a dar corriente solos.
+  - Un corte de luz con la memoria borrada deja el pastor **encendido**: es su estado por defecto.
+- Las pruebas en la placa (P1–P5 de `PLAN.md` y las del temporizador de `TRASPASO.md`) se hacen **con el energizador desconectado** del relé. Usa una lámpara o un polímetro.
+- «Piztuta» en la app quiere decir que el ESP32 ha cerrado el relé, no que la valla tenga tensión. Medirla de verdad es una idea futura.
+
+## Qué necesitas
+
+- Una placa ESP32 (núcleo Arduino-ESP32 **3.3.12**, placa «ESP32 Dev Module»). El módulo de relés va en GPIO2 y GPIO4; activo en alto (`RELE_AKTIBOA_GOIAN` en `src/konfigurazioa.h`).
+- La librería **PubSubClient 2.8** (Nick O'Leary).
+- Cuentas gratuitas:
+  - **EMQX Serverless:** el broker MQTT, con dos usuarios, `txabola-esp32` y el de la familia.
+  - **ntfy.sh:** la app del móvil, suscrita a tu tema secreto.
+  - **healthchecks.io:** un check con periodo de 5 min, gracia de 25 min e integración con ntfy.
+
+## Secretos: `src/sekretuak.h`
+
+No está en el repositorio (`.gitignore`). Créalo copiando `src/sekretuak_adibidea.h` y rellena todo lo que pone `BETETZEKO`:
+
+| Campo | Qué es |
+|---|---|
+| `WIFI_SSID`, `WIFI_PASAHITZA` | La wifi de la cuadra |
+| `MQTT_ERABILTZAILEA`, `MQTT_PASAHITZA` | El usuario del ESP32 en EMQX |
+| `NTFY_GAIA` | Tu tema secreto de ntfy: largo y aleatorio. Quien lo sepa, lee tus avisos |
+| `LATIDO_URL` | La URL de ping de healthchecks.io (`https://hc-ping.com/<uuid>`); también secreta |
+| `KOKAPENA_LAT`, `KOKAPENA_LON` | Coordenadas de la cuadra redondeadas a 0,1°, para la hora del sol |
+
+La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, para la app, en `BROKER_URL` (`docs/sarea.mjs`). Mientras algún campo siga en `BETETZEKO`, el ESP32 no se conecta a ese servicio.
+
+## Compilar y grabar
+
+- **Arduino IDE:** abre `Txabola_03.ino`, elige «ESP32 Dev Module» y **Tools → Core Debug Level: None**.
+  - Con «Debug» o «Verbose», la librería HTTP imprime por el puerto serie las URL de ntfy y de healthchecks.io, que son secretas.
+- **En línea de comandos:**
+  ```
+  arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all .
+  ```
+  Tiene que compilar sin avisos.
+- **No uses «Erase All Flash»** salvo que quieras empezar de cero: el pastor arrancará encendido, la luz apagada y sin horarios.
+- **El puerto serie (115200)** dice al arrancar cómo ha restaurado cada relé, la hora local y la última sincronización NTP, cuánto tarda el cálculo del sol y cada evento del temporizador.
+
+## La app (`docs/`)
+
+- **Se publica con GitHub Pages** desde la carpeta `docs/`.
+  - Todas las páginas de una cuenta comparten el origen `https://<usuario>.github.io` y, con él, el `localStorage` donde la app guarda usuario y contraseña.
+  - Así que no publiques otras páginas en esa cuenta, o usa un dominio propio.
+- **Al cambiar algo de `docs/`**, sube `BERTSIOA` en `docs/sw.js`. Si no, los móviles siguen con la versión guardada.
+- **Dependencias copiadas, sin CDN al usarla:**
+  - MQTT.js **5.18.0**, en `docs/vendor/mqtt.esm.js` (SHA-256 `005a663c00ab094c67e2a03b7fd9e062704471241bab0162984a06d5c59ad0b7`);
+  - las fuentes Literata e IBM Plex Mono, en `docs/letrak/` (licencia OFL, junto a ellas).
+
+## Pruebas
+
+| Qué | Comando |
+|---|---|
+| Lógica del firmware (PC) | `g++` de la cabecera de cada `probak/*_proba.cpp` (`ordutegia`, `mezuak`, `zaintza`, `eguzkia`, `tenporizadorea`) |
+| Lógica de la app | `node --test probak/logika.test.mjs probak/aurkezpena.test.mjs` |
+| Red de la app y ESP32 simulado | `cd probak && npm install` (una vez), y desde la raíz: `node --test probak/sarea.test.mjs` |
+| Probar la app sin placa ni EMQX | `node probak/broker_lokala.mjs` y `python -m http.server 8000 --bind 127.0.0.1`. Abre `http://127.0.0.1:8000/probak/esp32_simulatua.html` (contraseña `proba-esp32`) y `http://127.0.0.1:8000/docs/index.html?broker=ws://127.0.0.1:8083` (usuario `txabola-familia`, contraseña `proba-familia`; contraseñas de prueba) |
+
+## Documentos
+
+- `PLAN.md`: el diseño de la fase 1 y el contrato MQTT.
+- `PLAN-fase2.md` y `PLAN-fase2-tareas.md`: días, horas de luz, temporizador y aviso de «sin señal».
+- `TRASPASO.md`: dónde está el proyecto, qué se ha comprobado y cómo, y lo que falta.

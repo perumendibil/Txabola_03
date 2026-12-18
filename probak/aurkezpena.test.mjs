@@ -3,10 +3,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  erregelaZatiak, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta, iraupenaTestua, duelaTestua, zenbakiaTestua, gertaeraTestua, ABIARAZTE_MOTIBOAK,
+  erregelaZatiak, leihoZatiak, egunakTestua, tenporizadoreTestua, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
+  gaurkoLeihoak, astekoEguna, txabolakoOrdua, TXABOLA_ORDUA, iraupenaTestua, duelaTestua, zenbakiaTestua, gertaeraTestua, ABIARAZTE_MOTIBOAK,
 } from "../docs/aurkezpena.mjs";
 import { erregistroaIrakurri } from "../docs/logika.mjs";
 
+// Laburpenak «–»-ren ondoren U+2060 darama (lerro-jauzirik ez tartearen erdian)
+const loturik = (s) => s.replaceAll("–", "–\u2060");
 const hurbil = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
 
 test("erregela: tarte arrunta eta gauerdia gurutzatzen duena", () => {
@@ -26,22 +29,109 @@ test("erregela: gauerdian itzaltzen dena (18:00-00:00) zati bakarra da; 00:00 et
   assert.deepEqual(erregelaZatiak([]), []);
 });
 
+test("gaurko leihoak egunekin: gaur hasten direnak eta atzotik datozen buztanak (firmwareko gaurko_leihoak bezala)", () => {
+  // asteartea = 1 (astelehena 0). «Al,Ar 22:00-02:00» + «Ar 07:00-08:00» + «Az 09:00-10:00»
+  const tarteak = [
+    { piztu: "22:00", itzali: "02:00", egunak: "1100000" },
+    { piztu: "07:00", itzali: "08:00", egunak: "0100000" },
+    { piztu: "09:00", itzali: "10:00", egunak: "0010000" },
+  ];
+  assert.deepEqual(gaurkoLeihoak(tarteak, 1), [
+    { piztu: "00:00", itzali: "02:00" },   // astelehenekoaren buztana
+    { piztu: "22:00", itzali: "02:00" },   // gaurkoa, gauerdia zeharkatzen du
+    { piztu: "07:00", itzali: "08:00" },
+  ]);
+  assert.deepEqual(gaurkoLeihoak(tarteak, 3), []);   // osteguna: ezer ez
+  // egunak gabe = egunero
+  assert.deepEqual(gaurkoLeihoak([{ piztu: "07:00", itzali: "09:00" }], 6), [{ piztu: "07:00", itzali: "09:00" }]);
+  // igandeko gauerdikoa astelehenean buztana da (astea biribila)
+  assert.deepEqual(gaurkoLeihoak([{ piztu: "23:00", itzali: "01:00", egunak: "0000001" }], 0), [{ piztu: "00:00", itzali: "01:00" }]);
+});
+
+test("gaurko leihoen zatiak: gaur hasi eta gauerdia zeharkatzen duena 24:00-an mozten da (biharko zatia ez da gaurkoa)", () => {
+  const z = leihoZatiak([{ piztu: "00:00", itzali: "02:00" }, { piztu: "22:00", itzali: "02:00" }]);
+  assert.equal(z.length, 2);
+  hurbil(z[0].ezkerra, 0); hurbil(z[0].zabalera, (120 / 1440) * 100);
+  hurbil(z[1].ezkerra, (1320 / 1440) * 100); hurbil(z[1].zabalera, (120 / 1440) * 100);
+  assert.deepEqual(leihoZatiak([]), []);
+});
+
+test("egunen testua: egunero, tarte jarraituak eta bakanak", () => {
+  assert.equal(egunakTestua("1111111"), "egunero");
+  assert.equal(egunakTestua(undefined), "egunero");
+  assert.equal(egunakTestua("1111100"), "Al–Ol");
+  assert.equal(egunakTestua("0000011"), "Lr–Ig");
+  assert.equal(egunakTestua("1010100"), "Al, Az, Ol");
+  assert.equal(egunakTestua("0000001"), "Ig");
+});
+
+test("laburpena v2: egunekin, argi orduekin eta gaurko leihoarekin", () => {
+  assert.equal(ordutegiLaburpena({ gaituta: true, mota: "franjak", tarteak: [{ piztu: "07:00", itzali: "09:00", egunak: "1111100" }, { piztu: "09:00", itzali: "11:00", egunak: "0000011" }] }),
+    loturik("Pizteko orduak: 07:00–09:00 (Al–Ol), 09:00–11:00 (Lr–Ig)."));
+  assert.equal(ordutegiLaburpena({ gaituta: true, mota: "argia", tarteak: [], argi_orduak: "15:00" }, [{ piztu: "02:45", itzali: "08:27" }]),
+    "Argi orduak: 15:00 egunean. Gaur 02:45–08:27.");
+  assert.equal(ordutegiLaburpena({ gaituta: true, mota: "argia", tarteak: [], argi_orduak: "15:00" }, []),
+    "Argi orduak: 15:00 egunean. Gaur ez da piztuko: eguna nahikoa luzea da.");
+  assert.equal(ordutegiLaburpena({ gaituta: false, mota: "argia", tarteak: [], argi_orduak: "15:00" }, []),
+    "Ordutegia desgaituta: argi orduak (15:00) ez dira betetzen.");
+});
+
+test("tenporizadorearen testua: noiz arte eta gero zer", () => {
+  const amaiera_s = Date.UTC(2026, 11, 18, 17, 30) / 1000;   // 18:30 Madrilen (CET)
+  const ordua = (s) => new Intl.DateTimeFormat("eu", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Madrid" }).format(s * 1000);
+  assert.equal(ordua(amaiera_s), "18:30");
+  assert.equal(tenporizadoreTestua({ amaiera_s, piztuta: false, ondoren: true }),
+    `Itzalita ${ordua(amaiera_s)} arte; gero piztuko da.`);
+  assert.equal(tenporizadoreTestua({ amaiera_s, piztuta: true, ondoren: false }),
+    `Piztuta ${ordua(amaiera_s)} arte; gero itzaliko da.`);
+  assert.equal(tenporizadoreTestua({ amaiera_s, piztuta: true, ondoren: true }),
+    `Piztuta ${ordua(amaiera_s)} arte; gero piztuta jarraituko du.`);
+  assert.equal(tenporizadoreTestua(null), "");
+});
+
+test("txabolako ordua: Europe/Madrid, mugikorraren ordu-zona edozein dela (Codex, 4. fasea)", () => {
+  // 2026-12-20 23:30 UTC = astelehena 00:30 Madrilen (CET): Peruko mugikor batean igandea litzateke
+  assert.deepEqual(txabolakoOrdua(Date.UTC(2026, 11, 20, 23, 30)), { eguna: 0, minutuak: 30 });
+  // 2026-07-01 10:15 UTC = asteazkena 12:15 Madrilen (CEST)
+  assert.deepEqual(txabolakoOrdua(Date.UTC(2026, 6, 1, 10, 15)), { eguna: 2, minutuak: 735 });
+  assert.equal(TXABOLA_ORDUA.format(Date.UTC(2026, 11, 20, 23, 30)), "00:30");
+});
+
+test("argi orduen laburpena gorde gabe: gaurko leihoa gailuak kalkulatuko du", () => {
+  assert.equal(ordutegiLaburpena({ gaituta: true, mota: "argia", tarteak: [], argi_orduak: "16:00" }, null),
+    "Argi orduak: 16:00 egunean. Gaurko leihoa gailuak kalkulatuko du gordetzean.");
+});
+
+test("asteko eguna: astelehena 0 … igandea 6", () => {
+  assert.equal(astekoEguna(new Date(2026, 11, 18)), 4);   // 2026-12-18 ostirala
+  assert.equal(astekoEguna(new Date(2026, 11, 20)), 6);   // igandea
+  assert.equal(astekoEguna(new Date(2026, 11, 21)), 0);   // astelehena
+});
+
 test("zirriborroa erregelan: bete gabeko eta okerreko tarteak kanpoan; aldaketak antzematen dira", () => {
   const z = { gaituta: false, tarteak: [{ piztu: "07:00", itzali: "09:00" }, { piztu: "", itzali: "" }, { piztu: "10:00", itzali: "10:00" }, { piztu: "7:00", itzali: "08:00" }] };
-  assert.deepEqual(zirriborroaErakusteko(z), { gaituta: false, tarteak: [{ piztu: "07:00", itzali: "09:00" }] });
+  assert.deepEqual(zirriborroaErakusteko(z),
+    { gaituta: false, mota: "franjak", argi_orduak: undefined, tarteak: [{ piztu: "07:00", itzali: "09:00" }] });
+  assert.deepEqual(zirriborroaErakusteko({ gaituta: true, mota: "argia", tarteak: [{ piztu: "07:00", itzali: "09:00" }], argi_orduak: "15:00" }),
+    { gaituta: true, mota: "argia", argi_orduak: "15:00", tarteak: [] });
   const gordea = { gaituta: true, tarteak: [{ piztu: "07:00", itzali: "09:00" }] };
   assert.equal(zirriborroaAldatuta({ gaituta: true, tarteak: [{ piztu: "07:00", itzali: "09:00" }] }, gordea), false);
   assert.equal(zirriborroaAldatuta({ gaituta: false, tarteak: [{ piztu: "07:00", itzali: "09:00" }] }, gordea), true);
   assert.equal(zirriborroaAldatuta({ gaituta: true, tarteak: [{ piztu: "07:00", itzali: "09:30" }] }, gordea), true);
   assert.equal(zirriborroaAldatuta({ gaituta: true, tarteak: [] }, { gaituta: false, tarteak: [] }), false); // Codex 4
+  // v2: egunak, mota eta argi orduak ere aldaketak dira
+  assert.equal(zirriborroaAldatuta({ gaituta: true, tarteak: [{ piztu: "07:00", itzali: "09:00", egunak: "1111100" }] }, gordea), true);
+  assert.equal(zirriborroaAldatuta({ gaituta: true, tarteak: [{ piztu: "07:00", itzali: "09:00", egunak: "1111111" }] }, gordea), false);
+  assert.equal(zirriborroaAldatuta({ gaituta: true, mota: "argia", tarteak: [], argi_orduak: "15:00" },
+    { gaituta: true, mota: "argia", tarteak: [], argi_orduak: "14:00" }), true);
 });
 
 test("ordutegiaren laburpena", () => {
   assert.equal(ordutegiLaburpena({ gaituta: true, tarteak: [] }), "Ordutegirik ez.");
   assert.equal(ordutegiLaburpena({ gaituta: true, tarteak: [{ piztu: "07:00", itzali: "09:00" }, { piztu: "18:00", itzali: "21:30" }] }),
-    "Pizteko orduak: 07:00–09:00, 18:00–21:30.");
+    loturik("Pizteko orduak: 07:00–09:00 (egunero), 18:00–21:30 (egunero)."));
   assert.equal(ordutegiLaburpena({ gaituta: false, tarteak: [{ piztu: "22:00", itzali: "06:00" }] }),
-    "Ordutegia desgaituta: 22:00–06:00 ez da betetzen.");
+    loturik("Ordutegia desgaituta: 22:00–06:00 (egunero) ez da betetzen."));
 });
 
 test("iraupenak eta «duela»: mugak", () => {
@@ -78,5 +168,7 @@ test("gertaerak: probak/datuak/erregistroa.json-eko mota guztiak esaldi bihurtze
   assert.equal(gertaeraTestua({ mota: "abiaraztea", xehetasuna: 1 }), "Abiarazi da: korrontea itzuli da");
   assert.equal(gertaeraTestua({ mota: "abiaraztea", xehetasuna: 9 }), "Abiarazi da: 9. arrazoia");
   assert.equal(gertaeraTestua({ mota: "berria", xehetasuna: 0 }), "berria");
+  assert.equal(gertaeraTestua({ mota: "tenporizadorea_hasi", xehetasuna: 0 }, releak), "Pastorea: tenporizadorea hasi da");
+  assert.equal(gertaeraTestua({ mota: "tenporizadorea_amaitu", xehetasuna: 1 }, releak), "Oilo argia: tenporizadorea amaitu da");
   assert.equal(ABIARAZTE_MOTIBOAK.length, 7); // PLAN.md: 0 ezezaguna … 6 konexiorik_ez
 });

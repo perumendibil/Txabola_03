@@ -299,7 +299,8 @@ button, input { font: inherit; color: inherit; }
   font-family: var(--mono); font-size: 13px; color: var(--lauso);
 }
 /* Laburpena da erregelaren legenda ere: lauki berdea = beteko da; marratua = desgaituta, ez da beteko */
-.erregela__laburpena { display: flex; align-items: baseline; gap: 9px; margin-top: 6px; font-size: 15px; color: var(--lauso); text-wrap: pretty; }
+.erregela__laburpena { display: flex; align-items: baseline; gap: 9px; margin-top: 6px; font-size: 15px; line-height: 1.5; color: var(--lauso); text-wrap: pretty; }
+@media (max-width: 480px) { .erregela__laburpena { font-size: 16px; } }
 .erregela__laburpena::before {
   content: ""; flex: none; width: 13px; height: 13px; border-radius: 2px; transform: translateY(2px);
   background: var(--basoa);
@@ -314,6 +315,74 @@ button, input { font: inherit; color: inherit; }
 /* Ordutegia desgaituta editorean: tarteak itzalita ikusten dira */
 .editorea form[data-itzalita] .aukera__testua { color: var(--lauso); }
 .editorea form[data-itzalita] .tarteak { opacity: 0.6; }
+
+/* Tenporizadorea: erregelaren behealdean, oraintik amaierara arteko marra lodia (tinta), gainean dagoena estali gabe */
+.erregela__tenporizadorea {
+  position: absolute; bottom: 0; height: 10px; min-width: 4px;
+  background: repeating-linear-gradient(90deg, var(--tinta) 0 6px, transparent 6px 8px);
+  box-shadow: 0 -1px 0 var(--tinta);
+}
+.erregela__tenporizadorea[data-piztuta] { background: repeating-linear-gradient(90deg, var(--basoa) 0 6px, transparent 6px 9px); }
+.rele__tenporizadorea { margin-top: 4px; font-size: 16px; font-weight: 400; color: var(--tinta); text-wrap: balance; }
+.erregela__tenp-legenda { display: flex; align-items: center; gap: 9px; margin-top: 4px; font-size: 15px; color: var(--tinta); }
+.erregela__tenp-legenda::before {   /* erregelako marraren lagina */
+  content: ""; flex: none; width: 13px; height: 6px;
+  background: repeating-linear-gradient(90deg, var(--tinta) 0 4px, transparent 4px 6px);
+}
+.erregela__tenp-legenda[data-piztuta]::before { background: repeating-linear-gradient(90deg, var(--basoa) 0 4px, transparent 4px 6px); }
+.rele__tenporizadorea:empty { display: none; }
+
+/* Irrati-aukera txikiak (pilulak): ordutegi mota, tenporizadorearen ekintza eta iraupena */
+.aukera-taldea { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; }
+.aukera-txipa { position: relative; display: inline-flex; }
+.aukera-txipa input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.aukera-txipa span {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px;
+  border: 1px solid var(--marra-iluna); border-radius: 999px; background: #fffdf8; font-size: 15px;
+  transition: background-color var(--t), color var(--t), border-color var(--t);
+}
+.aukera-txipa input:checked + span { background: var(--basoa); border-color: var(--basoa); color: var(--orria); font-weight: 500; }
+.aukera-txipa input:focus-visible + span { outline: 3px solid var(--basoa); outline-offset: 3px; }
+
+/* Denbora batez (tenporizadorea) */
+.tenporizadorea { border-top: 1px solid var(--marra); }
+.tenporizadorea summary {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 52px; cursor: pointer; list-style: none; font-weight: 500; color: var(--basoa);
+}
+.tenporizadorea summary::-webkit-details-marker { display: none; }
+.tenporizadorea summary::after {
+  content: ""; width: 9px; height: 9px; margin-right: 4px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--t);
+}
+.tenporizadorea[open] summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+.tenporizadorea__gorputza { display: grid; gap: 14px; padding: 4px 0 18px; }
+.tenp__beste-eremua { display: grid; gap: 4px; font-size: 14px; color: var(--lauso); max-width: 12rem; }
+.tenp__beste-eremua input {
+  min-height: 46px; padding: 8px 10px; border: 1px solid var(--marra-iluna); border-radius: 10px; background: #fffdf8;
+  font-family: var(--mono); font-size: 17px;
+}
+.tenp__hasi { justify-self: start; }
+
+/* Egunak tarte bakoitzean (Al Ar Az Og Ol Lr Ig) */
+/* 7 zutabe berdin: zabalera guztian sartzen dira beti (390 px-ko mugikorrean ere), lerro-jauzirik gabe */
+.egunak { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.eguna {
+  min-height: 40px; padding: 0; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--marra-iluna); background: transparent; color: var(--lauso);
+  font-family: var(--serifa); font-size: 15px;
+}
+.eguna[aria-pressed="true"] { background: var(--basoa); border-color: var(--basoa); color: var(--orria); }
+
+/* Argi orduak */
+.argia { display: grid; gap: 8px; }
+.argia__eremua { display: grid; gap: 4px; font-size: 14px; color: var(--lauso); max-width: 16rem; }
+.argia__eremua input {
+  min-height: 46px; padding: 8px 10px; border: 1px solid var(--marra-iluna); border-radius: 10px; background: #fffdf8;
+  font-family: var(--mono); font-size: 17px;
+}
+.argia__azalpena { font-size: 15px; color: var(--lauso); max-width: 52ch; }
 
 /* Ordutegia aldatzeko editorea */
 .editorea { margin-top: 10px; border-top: 1px solid var(--marra); }

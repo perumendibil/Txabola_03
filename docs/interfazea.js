@@ -6,10 +6,12 @@ import {
   GAIA_EGOERA, GAIA_KONEKTATUTA, GAIA_ERREGISTROA, GAIA_ERANTZUNA, AGINDU_AURREKARIA, AGINDU_TARTE_MAX,
   egoeraIrakurri, erregistroaIrakurri, erantzunaIrakurri, egoeraFreskoa, releErakusteko,
   ordutegiaBalidatu, releAgindua, ordutegiAgindua, zainDaudenakEguneratu, saioaBalidatu,
+  TENPORIZADORE_MIN_S, TENPORIZADORE_MAX_S,
 } from "./logika.mjs";
 import { BROKER_URL, konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu } from "./sarea.mjs";
 import {
-  EGUN_MINUTUAK, erregelaZatiak, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
+  EGUN_MINUTUAK, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
+  leihoZatiak, gaurkoLeihoak, txabolakoOrdua, TXABOLA_ZONA, tenporizadoreTestua, EGUN_LABURDURAK, EGUN_IZENAK,
   iraupenaTestua, duelaTestua, zenbakiaTestua,
   gertaeraTestua, ERANTZUN_TESTUAK,
 } from "./aurkezpena.mjs";
@@ -31,6 +33,7 @@ const app = {
   egoeraAtxikia: true,
   egoeraJasoa_ms: 0,
   egoeraErrorea: "",
+  erlojuAldea_ms: null,      // gailuaren erlojua − mugikorrarena; zuzenean (ez atxikia) jasotako egoeretatik bakarrik
   erregistroa: null,
   zainak: [],                // bidalitako aginduak, baieztapenaren zain (logika.mjs: zainDaudenakEguneratu)
   mezuak: new Map(),         // releId → { mota: "errorea" | "isila", testua, iraungi_ms? }
@@ -117,6 +120,8 @@ function mezuaJaso(gaia, testua, atxikia) {
       app.egoeraAtxikia = atxikia;
       app.egoeraJasoa_ms = Date.now();
       app.egoeraErrorea = "";
+      // Atxikia ez denean bakarrik: atxikiak minutu bat izan dezake eta erlojuen aldea faltsutuko luke
+      if (!atxikia && e.datuak.ordua_s !== null) app.erlojuAldea_ms = e.datuak.ordua_s * 1000 - app.egoeraJasoa_ms;
       // Egoera berriak agintzen du: «ez du baieztatu» mezuak ez dira gehiago egiazkoak (agindua beranduago bete bada ere)
       for (const [id, m] of app.mezuak) if (m.agortua) app.mezuak.delete(id);
       zainakEguneratu();
@@ -169,6 +174,10 @@ function zainakEguneratu() {
       const t = app.txartelak.get(z.releId);
       if (t) { t.editorea.open = false; t.zirriborroa = null; }
       app.mezuak.set(z.releId, { mota: "isila", testua: "Ordutegia gordeta.", iraungi_ms: orain + ARRAKASTA_MEZUA_MS });
+    } else if (z.iraupena_s) {
+      const t = app.txartelak.get(z.releId);
+      if (t) t.tenpPanela.open = false;
+      app.mezuak.set(z.releId, { mota: "isila", testua: "Tenporizadorea martxan.", iraungi_ms: orain + ARRAKASTA_MEZUA_MS });
     } else {
       app.mezuak.delete(z.releId);
     }
@@ -193,16 +202,18 @@ function bidalketaErrorea(err) {
     : "Ezin izan da bidali: konexiorik ez. Saiatu berriro.";
 }
 
-async function releAldatu(releId, piztu) {
+// iraupena_s > 0: tenporizadorea (egoera hori denbora horretan, gero aurrekora). 0: agindu arrunta (tenporizadorea bertan behera).
+async function releAldatu(releId, piztu, iraupena_s = 0) {
   // Marrazketak etengailua itxi aurretik (segundoro) egoera zahartu bada ere, ez da ezer bidaltzen
   const freskoa = app.egoera && egoeraFreskoa(app.egoera, app.egoeraAtxikia, app.egoeraJasoa_ms, Date.now());
   const erakutsi = freskoa ? releErakusteko(app.egoera, true, gailuaLinean(), releId) : "ezezaguna";
   if (erakutsi === "ezezaguna" || app.egoera.ordua_s === null ||
       app.zainak.some((z) => z.releId === releId && !z.ordutegia)) { marraztu(); return; }
-  const zaina = { releId, bidalita_ms: Date.now(), piztu };
+  const lehengoa = app.egoera?.releak.find((r) => r.id === releId)?.tenporizadorea?.amaiera_s ?? null;
+  const zaina = { releId, bidalita_ms: Date.now(), piztu, ...(iraupena_s > 0 ? { iraupena_s, aurreko_amaiera_s: lehengoa } : {}) };
   let agindua;
   try {
-    agindua = releAgindua(releId, piztu, zaina.bidalita_ms);
+    agindua = releAgindua(releId, piztu, zaina.bidalita_ms, iraupena_s);
   } catch (e) {
     app.mezuak.set(releId, { mota: "errorea", testua: `Errele honen izena ez da zuzena (${e.message}).` });
     marraztu();
@@ -238,10 +249,12 @@ async function ordutegiaGorde(t) {
     return;
   }
   // Pizteko orduaren arabera ordenatuta bidaltzen da: gailuak ordena berean itzultzen du eta baieztapenak hala konparatzen du.
-  const ordutegia = {
-    gaituta: zirriborroa.gaituta,
-    tarteak: [...zirriborroa.tarteak].map((x) => ({ ...x })).sort((a, b) => a.piztu.localeCompare(b.piztu)),
-  };
+  const ordutegia = zirriborroa.mota === "argia"
+    ? { gaituta: zirriborroa.gaituta, mota: "argia", tarteak: [], argi_orduak: zirriborroa.argi_orduak }
+    : {
+      gaituta: zirriborroa.gaituta, mota: "franjak",
+      tarteak: [...zirriborroa.tarteak].map((x) => ({ ...x })).sort((a, b) => a.piztu.localeCompare(b.piztu)),
+    };
   const zaina = { releId: t.id, bidalita_ms: Date.now(), ordutegia };
   const agindua = ordutegiAgindua(t.id, ordutegia, zaina.bidalita_ms);
   if (agindua.ok === false) { editoreErroreaErakutsi(t, agindua); return; }
@@ -330,8 +343,9 @@ function atributua(el, izena, balioa) {
   else if (el.getAttribute(izena) !== String(balioa)) el.setAttribute(izena, balioa === true ? "" : balioa);
 }
 
-const ORDU_FORMATUA = new Intl.DateTimeFormat("eu", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const EGUN_FORMATUA = new Intl.DateTimeFormat("eu", { month: "short", day: "numeric" });
+// Ordu guztiak txabolako ordu-zonan (Europe/Madrid): mugikorra beste nonbait egon daiteke
+const ORDU_FORMATUA = new Intl.DateTimeFormat("eu", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TXABOLA_ZONA });
+const EGUN_FORMATUA = new Intl.DateTimeFormat("eu", { month: "short", day: "numeric", timeZone: TXABOLA_ZONA });
 
 const KONEXIO_TESTUAK = {
   konektatzen: "Konektatzen…",
@@ -384,7 +398,10 @@ function gailuaMarraztu(egoera, freskoa, ezDakigu, adina, orain) {
   // Gailuaren ordua segundoro aurrera: azken balioa + jaso zenetik igarotakoa (gailuaren desfasea mantentzen du,
   // P2 proban mugikorrarekin alderatzeko). Datuak zaharrak badira, ez da aurreratzen: azken balioa bere horretan.
   const ordua = egoera?.ordua_s;
-  const gailuOrdua_ms = ordua == null ? null : ordua * 1000 + (freskoa ? Math.max(0, orain - app.egoeraJasoa_ms) : 0);
+  const gailuOrdua_ms = ordua == null ? null
+    : !freskoa ? ordua * 1000
+      : app.erlojuAldea_ms !== null ? gailuarenOrain(orain)
+        : ordua * 1000 + Math.max(0, orain - app.egoeraJasoa_ms);
   testua($("gailua-ordua"), !egoera ? "—" : gailuOrdua_ms === null ? "Ordurik ez" : ORDU_FORMATUA.format(gailuOrdua_ms));
   atributua($("gailua-ordua"), "data-ohartu", Boolean(egoera) && ordua === null);
 
@@ -462,10 +479,15 @@ function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain) 
   const zirriborroan = Boolean(t.editorea.open && t.zirriborroa);
   const ordutegia = zirriborroan ? zirriborroaErakusteko(t.zirriborroa) : rele.ordutegia;
   const gordeGabe = zirriborroan && zirriborroaAldatuta(t.zirriborroa, rele.ordutegia);
-  const gakoa = JSON.stringify([ordutegia, gordeGabe]);
+  // Gaurko leihoak: franjetan app-ak kalkulatzen ditu (firmwareko arau bera; desgaituta ere marraztu ahal izateko);
+  // argi orduetan gailuarenak (eguzkiaren orduak berak bakarrik daki).
+  const argiaGordeGabe = ordutegia.mota === "argia" && gordeGabe;
+  const leihoak = ordutegia.mota === "argia" ? (argiaGordeGabe ? [] : (rele.gaur ?? []))
+    : gaurkoLeihoak(ordutegia.tarteak, txabolakoOrdua(orain).eguna);
+  const gakoa = JSON.stringify([ordutegia, gordeGabe, leihoak, rele.gaur]);
   if (gakoa !== t.ordutegiGakoa) {
     t.ordutegiGakoa = gakoa;
-    t.tarteak.replaceChildren(...erregelaZatiak(ordutegia.tarteak).map(({ ezkerra, zabalera }) => {
+    t.tarteak.replaceChildren(...leihoZatiak(leihoak).map(({ ezkerra, zabalera }) => {
       const zatia = document.createElement("div");
       zatia.className = "erregela__tartea";
       zatia.style.left = `${ezkerra}%`;
@@ -473,16 +495,38 @@ function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain) 
       return zatia;
     }));
     atributua(t.erregela, "data-itzalita", !ordutegia.gaituta);
-    atributua(t.erregela, "data-hutsik", ordutegia.tarteak.length === 0);
+    atributua(t.erregela, "data-hutsik", ordutegia.mota !== "argia" && ordutegia.tarteak.length === 0);
     atributua(t.erregela, "data-zirriborroa", gordeGabe);
-    testua(t.laburpena, (gordeGabe ? "Gorde gabe. " : "") + ordutegiLaburpena(ordutegia));
+    testua(t.laburpena, (gordeGabe ? "Gorde gabe. " : "") + ordutegiLaburpena(ordutegia, argiaGordeGabe ? null : (rele.gaur ?? [])));
   }
+  // Tenporizadorea: esaldia eta erregelako tartea (oraintik amaierara, gaur barruan)
+  const tenp = rele.tenporizadorea ?? null;
+  testua(t.tenporizadorea, tenporizadoreTestua(tenp));
+  if (tenp) {
+    const hasi = txabolakoOrdua(orain).minutuak;
+    const amaitu = Math.min(EGUN_MINUTUAK, hasi + (tenp.amaiera_s * 1000 - orain) / 60000);
+    t.tenpZatia.hidden = amaitu <= hasi;
+    // Legenda: tarte estua izan daiteke (30 min = erregelaren % 2): zer den eta noiz arte, hitzez
+    testua(t.tenpLegenda, `Tenporizadorea: ${ORDU_FORMATUA.format(orain)}–${ORDU_FORMATUA.format(tenp.amaiera_s * 1000)}`);
+    t.tenpLegenda.hidden = false;
+    atributua(t.tenpLegenda, "data-piztuta", tenp.piztuta);
+    t.tenpZatia.style.left = `${(hasi / EGUN_MINUTUAK) * 100}%`;
+    t.tenpZatia.style.width = `${(Math.max(0, amaitu - hasi) / EGUN_MINUTUAK) * 100}%`;
+    atributua(t.tenpZatia, "data-piztuta", tenp.piztuta);
+  } else {
+    t.tenpZatia.hidden = true;
+    t.tenpLegenda.hidden = true;
+  }
+  tenporizadorePanelaMarraztu(t, rele, linean && erakutsi !== "ezezaguna" && !zaina, orain);
   if (t.zirriborroa) {
     testua(t.gaitutaTestua, t.zirriborroa.gaituta ? "Ordutegia gaituta" : "Ordutegia desgaituta: ez da beteko");
     atributua(t.formularioa, "data-itzalita", !t.zirriborroa.gaituta);
+    const argia = t.zirriborroa.mota === "argia";
+    t.franjakAtala.hidden = argia;
+    t.argiaAtala.hidden = !argia;
   }
   const gaur = new Date(orain);
-  const oraingoa = ((gaur.getHours() * 60 + gaur.getMinutes()) / EGUN_MINUTUAK) * 100;
+  const oraingoa = (txabolakoOrdua(orain).minutuak / EGUN_MINUTUAK) * 100;
   t.orain.style.left = `${oraingoa}%`;
   atributua(t.orain, "data-ertza", oraingoa < 7 ? "ezkerra" : oraingoa > 93 ? "eskuina" : null);
   testua(t.orainOrdua, ORDU_FORMATUA.format(gaur));
@@ -538,6 +582,21 @@ function txartelaSortu(id) {
     gorde: bilatu(".editorea__gorde"),
     utzi: bilatu(".editorea__utzi"),
     editoreEgoera: bilatu(".editorea__egoera"),
+    tenporizadorea: bilatu(".rele__tenporizadorea"),
+    tenpZatia: bilatu(".erregela__tenporizadorea"),
+    tenpLegenda: bilatu(".erregela__tenp-legenda"),
+    tenpPanela: bilatu(".tenporizadorea"),
+    tenpEkintzak: [...erroa.querySelectorAll(".tenp__ekintza")],
+    tenpIraupenak: [...erroa.querySelectorAll(".tenp__iraupena")],
+    tenpBesteEremua: bilatu(".tenp__beste-eremua"),
+    tenpBeste: bilatu(".tenp__beste"),
+    tenpAbisua: bilatu(".tenp__abisua"),
+    tenpErrorea: bilatu(".tenp__errorea"),
+    tenpHasi: bilatu(".tenp__hasi"),
+    moduak: [...erroa.querySelectorAll(".modua")],
+    franjakAtala: bilatu(".franjak"),
+    argiaAtala: bilatu(".argia"),
+    argiOrduak: bilatu(".argia__orduak"),
     ordutegiGakoa: null,
     zirriborroa: null,
     tarteMax: AGINDU_TARTE_MAX,
@@ -552,6 +611,37 @@ function txartelaSortu(id) {
   t.errorea.id = `rele-${id}-editore-errorea`;
 
   t.etengailua.addEventListener("change", () => releAldatu(id, t.etengailua.checked));
+
+  // Tenporizadorea: irrati-taldeek izen bakarra behar dute txartel bakoitzean
+  for (const r of t.tenpEkintzak) r.name = `tenp-ekintza-${id}`;
+  for (const r of t.tenpIraupenak) r.name = `tenp-iraupena-${id}`;
+  const tenpAldatu = () => { testua(t.tenpErrorea, ""); marraztu(); };
+  for (const r of [...t.tenpEkintzak, ...t.tenpIraupenak]) r.addEventListener("change", tenpAldatu);
+  t.tenpBeste.addEventListener("input", tenpAldatu);
+  t.tenpHasi.addEventListener("click", () => {
+    const iraupena_s = tenporizadoreIraupena(t);
+    if (iraupena_s === null) {
+      testua(t.tenpErrorea, "Idatzi minutu kopurua, 1etik 1440ra.");
+      t.tenpBeste.focus();
+      return;
+    }
+    releAldatu(id, tenporizadoreEkintza(t), iraupena_s);
+  });
+
+  // Ordutegi mota (franjak / argi orduak)
+  for (const r of t.moduak) {
+    r.name = `modua-${id}`;
+    r.addEventListener("change", () => {
+      if (!t.zirriborroa || !r.checked) return;
+      t.zirriborroa.mota = r.value;
+      editoreErroreakGarbitu(t);
+      marraztu();
+    });
+  }
+  t.argiOrduak.addEventListener("input", () => {
+    if (t.zirriborroa) t.zirriborroa.argi_orduak = t.argiOrduak.value;
+    marraztu();
+  });
 
   t.editorea.addEventListener("toggle", () => {
     if (t.editorea.open) {
@@ -569,7 +659,7 @@ function txartelaSortu(id) {
   });
   t.gehitu.addEventListener("click", () => {
     if (!t.zirriborroa || t.zirriborroa.tarteak.length >= t.tarteMax) return;
-    t.zirriborroa.tarteak.push({ piztu: "", itzali: "" });
+    t.zirriborroa.tarteak.push({ piztu: "", itzali: "", egunak: "1111111" });
     editoreErroreakGarbitu(t);
     tarteakMarraztu(t);
     marraztu();
@@ -585,12 +675,53 @@ function txartelaSortu(id) {
   return t;
 }
 
+// Tenporizadore-panela: aukeratutako ekintza eta iraupena (segundotan; null = «beste bat» okerra).
+const tenporizadoreEkintza = (t) => t.tenpEkintzak.find((r) => r.checked)?.value === "1";
+function tenporizadoreIraupena(t) {
+  const aukera = t.tenpIraupenak.find((r) => r.checked)?.value ?? "1800";
+  if (aukera !== "beste") return Number(aukera);
+  const minutuak = Number(t.tenpBeste.value);
+  if (!Number.isInteger(minutuak) || minutuak < 1 || minutuak > 1440) return null;
+  return Math.min(TENPORIZADORE_MAX_S, Math.max(TENPORIZADORE_MIN_S, minutuak * 60));
+}
+
+// Gailuaren «orain» (ms): mugikorraren erlojua + zuzeneko egoeretatik neurtutako aldea. Oraindik zuzeneko egoerarik
+// ez bada, mugikorrarena (biak NTP-z zuzenduta daude): atxikiaren ordua minutu bat atzeratuta egon daiteke.
+function gailuarenOrain(orain) {
+  return orain + (app.erlojuAldea_ms ?? 0);
+}
+
+function tenporizadorePanelaMarraztu(t, rele, bidaliDaiteke, orain) {
+  const piztu = tenporizadoreEkintza(t);
+  const beste = t.tenpIraupenak.find((r) => r.checked)?.value === "beste";
+  t.tenpBesteEremua.hidden = !beste;
+  const iraupena_s = tenporizadoreIraupena(t);
+  // Amaiera gailuaren erlojuz kalkulatzen da (firmwareak bere orduz jartzen du); mugikorrarena, gailuarena ez badakigu
+  const noiz = iraupena_s === null ? "" : ORDU_FORMATUA.format(gailuarenOrain(orain) + iraupena_s * 1000);
+  testua(t.tenpHasi, iraupena_s === null ? "Hasi" : `${piztu ? "Piztu" : "Itzali"} ${noiz} arte`);
+  t.tenpHasi.disabled = !bidaliDaiteke;
+  // Pastorea (abisatu_berriz_piztean) denbora batez itzaltzean: berriz piztu daitekeela, bidali AURRETIK
+  const kontuz = rele.abisatu_berriz_piztean && !piztu && iraupena_s !== null;
+  t.tenpAbisua.hidden = !kontuz;
+  testua(t.tenpAbisua, kontuz
+    ? `Kontuz: ${noiz}-etan ${rele.izena} berriz piztu daiteke, eta hesiak korrontea izango du. Ez ukitu haria.` : "");
+}
+
 function zirriborroaHasi(t, rele, tarteMax) {
   t.tarteMax = tarteMax;
   t.oinarria = JSON.stringify(rele.ordutegia); // zirriborroa zertatik abiatu zen: beste baten aldaketa antzemateko
-  t.zirriborroa = { gaituta: rele.ordutegia.gaituta, tarteak: rele.ordutegia.tarteak.map((x) => ({ ...x })) };
-  if (t.zirriborroa.tarteak.length === 0) t.zirriborroa.gaituta = true; // hutsik: tarte bat gehitzean gaituta egotea espero da
+  const o = rele.ordutegia;
+  t.zirriborroa = {
+    gaituta: o.gaituta,
+    mota: o.mota ?? "franjak",
+    tarteak: (o.tarteak ?? []).map((x) => ({ ...x, egunak: x.egunak ?? "1111111" })),
+    argi_orduak: o.argi_orduak ?? "15:00",   // modua aldatzean proposamena: oiloentzat ohikoa 14–16 h
+  };
+  // hutsik: tarte bat gehitzean gaituta egotea espero da
+  if (t.zirriborroa.mota === "franjak" && t.zirriborroa.tarteak.length === 0) t.zirriborroa.gaituta = true;
   t.gaituta.checked = t.zirriborroa.gaituta;
+  for (const r of t.moduak) r.checked = r.value === t.zirriborroa.mota;
+  t.argiOrduak.value = t.zirriborroa.argi_orduak;
   editoreErroreakGarbitu(t);
   tarteakMarraztu(t);
 }
@@ -611,6 +742,24 @@ function tarteakMarraztu(t) {
     piztu.setAttribute("aria-describedby", errorea.id);
     itzali.setAttribute("aria-describedby", errorea.id);
     kendu.setAttribute("aria-label", `Kendu ${i + 1}. tartea`);
+    const egunak = li.querySelector(".egunak");
+    egunak.setAttribute("aria-label", `${i + 1}. tartearen egunak`);
+    egunak.replaceChildren(...EGUN_LABURDURAK.map((laburdura, eguna) => {
+      const botoia = document.createElement("button");
+      botoia.type = "button";
+      botoia.className = "eguna";
+      botoia.textContent = laburdura;
+      botoia.title = EGUN_IZENAK[eguna];            // «Ar» eta «Az» antzekoak dira: izen osoa
+      botoia.setAttribute("aria-label", EGUN_IZENAK[eguna]);
+      botoia.setAttribute("aria-pressed", String((tartea.egunak ?? "1111111")[eguna] === "1"));
+      botoia.addEventListener("click", () => {
+        const zaharra = tartea.egunak ?? "1111111";
+        tartea.egunak = zaharra.slice(0, eguna) + (zaharra[eguna] === "1" ? "0" : "1") + zaharra.slice(eguna + 1);
+        botoia.setAttribute("aria-pressed", String(tartea.egunak[eguna] === "1"));
+        marraztu();
+      });
+      return botoia;
+    }));
     piztu.addEventListener("input", () => { tartea.piztu = piztu.value; marraztu(); });
     itzali.addEventListener("input", () => { tartea.itzali = itzali.value; marraztu(); });
     kendu.addEventListener("click", () => {

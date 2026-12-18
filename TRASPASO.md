@@ -8,22 +8,27 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 ## Siguiente paso exacto (2026-12-18, al cortar la sesión)
 
-- **Tarea en curso:** fase 4 de `PLAN-fase2-tareas.md` (tareas 9, 10 y 11: `docs/logika.mjs` v2, simulador v2, interfaz). Fases 0–3 terminadas el 2026-12-18.
-  - **Fase 3:** el `.ino` une la lógica de la fase 2:
-    - temporizador por orden con duración (una orden sin duración lo cancela); mientras dura, el horario del relé no actúa;
-    - avisos de seguridad del pastor («5 min antes» y «berriz piztuta») al principio de la cola y sin contar para el máximo diario;
-    - `gaur`, el temporizador y `ondoren` en `egoera`;
-    - medida de `eguzkia_kalkulatu` por el serie.
-    - Compila sin avisos: flash 85 %, RAM 18 %.
-  - **Arreglos tras Codex (fase 3):**
-    - un aviso «5 min antes» sin enviar se quita de la cola al poner el de «berriz piztuta»;
-    - el aviso de arranque dice el estado del pastor (por si se reinicia en mitad de un temporizador);
-    - los horarios se evalúan una vez por segundo (antes, en cada vuelta de 5 ms y con el sol 8 veces).
-  - **Descartados de Codex (fase 3):** un aviso que podría repetirse tras un fallo de NVS seguido de un corte de luz (mejor dos que ninguno); un aviso normal que gana reintentos cuando se le adelanta uno de seguridad.
-  - **Ya se puede grabar en la placa** para las pruebas P1–P5 (con el energizador desconectado). Antes hay que rellenar `src/sekretuak.h`.
-  - Fallan 10 pruebas de la app hasta las tareas 9 y 10.
-- **Al retomar:** las tareas 9 (`logika.mjs` v2) y 10 (simulador v2) a la vez; después, la 11 (interfaz con `web-premium`).
-- **Pruebas en la placa propuestas por Codex (fase 3):** ver «Pruebas del temporizador en la placa», más abajo.
+- **Fase 2 del proyecto TERMINADA (2026-12-18)**, las 4 fases de `PLAN-fase2-tareas.md`:
+  - firmware: días, sol, horas de luz, temporizador, contrato v2, NVS v2 y aviso de «sin señal»;
+  - app: `logika.mjs` v2, simulador v2 e interfaz (temporizador «Denbora batez» con el aviso del pastor, selector «Franjak / Argi orduak», botones de día, regla con las ventanas de hoy y el tramo del temporizador).
+  - `README.md` escrito.
+- **Comprobado:**
+  - 5 pruebas C++ del PC; 56 de la app (`logika` y `aurkezpena`) y 30 de red y simulador (`sarea`);
+  - compila sin avisos (flash 85 %, RAM 18 %);
+  - `verificar.js`: 0 vetos y 0 avisos;
+  - de punta a punta en Chromium contra el broker local y el simulador: temporizador del pastor con su aviso, horario con días, modo horas de luz y vista previa.
+  - `web-revisor` (fase 4): 3,9 sobre 5, sin vetos. Se aplicaron 4 de sus 5 arreglos; la versión final no está puntuada.
+- **Arreglos tras Codex (fase 4):**
+  - un temporizador viejo ya no confirma uno nuevo (`aurreko_amaiera_s`);
+  - horas, día de la semana y raya de «ahora» en la hora de la txabola (Europe/Madrid), no en la del móvil;
+  - la hora del aviso «Kontuz» se calcula con el reloj del ESP32 (la diferencia se mide solo con estados en directo; con retenidos se usa el reloj del móvil);
+  - en la vista previa del modo horas de luz no se dibuja una ventana que solo el ESP32 sabe calcular.
+  - El ajuste del reloj, hecho después, no pasó por Codex (una sola pasada).
+- **Siguiente paso:**
+  1. El usuario: EMQX (cuenta, dos usuarios y permisos) y `src/sekretuak.h` (healthchecks.io ya está listo, ver abajo).
+  2. Grabar y hacer P1–P5 y las pruebas del temporizador de más abajo, **con el energizador desconectado**.
+  3. `codigo-arquitecto` nuevo para revisar que todo encaja, y publicar en GitHub (repositorio público, `docs/` en Pages; antes, `git push` lo autoriza el usuario).
+- **Detalle menor pendiente:** el `erregistroa.json` de ejemplo trae `iraupena_s: 3600` en `tenporizadorea_amaitu`, pero el firmware y el simulador escriben 0 al acabar. Solo afecta al ejemplo.
 - **Para el README:** compilar con «Core Debug Level: None»: con Debug o Verbose, `HTTPClient` imprime la URL de ntfy y la de healthchecks.io, que son secretas.
 - **healthchecks.io configurado por el usuario (2026-12-18):** check «Txabola» con periodo de 5 min, gracia de 25 min y descripción en euskera; integración con ntfy en el tema secreto del usuario, con prioridad alta para «down». **Comprobado:** el aviso de prueba llegó al iPhone. Falta poner la URL de ping en `LATIDO_URL` y el mismo tema en `NTFY_GAIA` de `src/sekretuak.h`, mejor al final de la fase 2, cuando `sekretuak_adibidea.h` tenga todos los campos.
 - **Descartado de Codex (fase 1):** un servidor que manda la cabecera byte a byte podría alargar la llamada más de 60 s. Es el mismo criterio que para ntfy: va por TLS a un servicio conocido, y el watchdog reinicia con el estado guardado.

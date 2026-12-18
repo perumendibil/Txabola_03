@@ -41,6 +41,9 @@
 <label>RSSI (dBm) <input id="rssi" type="number" step="1" value="-70" style="width:5rem"></label>
 <button id="rssiEzarri" type="button">Aldatu RSSI</button>
 <label><input id="ordurikGabe" type="checkbox"> Ordurik gabe (ordua_s eta ntp_s = null)</label>
+<label>Tenporizadorea amaitu orain (60 s itxaron gabe)
+  <select id="tenpRele"><option value="pastor">pastor</option><option value="oiloargi">oiloargi</option></select></label>
+<button id="tenpAmaitu" type="button">Amaitu tenporizadorea</button>
 <button id="deskonektatu" type="button">Deskonektatu zakar (LWT ikusteko)</button>
 
 <h2>Azken egoera</h2>
@@ -98,6 +101,12 @@ $("rssiEzarri").addEventListener("click", () => {
 $("ordurikGabe").addEventListener("change", () => {
   if (!behar()) return;
   simulagailua.ordurikGabe($("ordurikGabe").checked).catch((err) => egunkarian(err.message));
+});
+$("tenpAmaitu").addEventListener("click", () => {
+  if (!behar()) return;
+  try {
+    simulagailua.tenporizadoreaAmaitu($("tenpRele").value).catch((err) => egunkarian(err.message));
+  } catch (err) { egunkarian(err.message); } // ez dago tenporizadorerik martxan
 });
 $("deskonektatu").addEventListener("click", () => {
   if (!behar()) return;

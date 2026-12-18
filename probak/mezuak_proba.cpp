@@ -387,7 +387,7 @@ static void aginduak_v2_probak() {
     EGIAZTATU(a.mota == AginduMota::ORDUTEGIA && a.ordutegia.gaituta && a.ordutegia.kopurua == 4 && a.iraupena_s == 0);
     EGIAZTATU(a.ordutegia.mota == OrdutegiMota::FRANJAK);
     EGIAZTATU(a.ordutegia.tarteak[0].egunak == 0x1F && a.ordutegia.tarteak[1].egunak == 0x60);   // astelehena = 0. bita
-    EGIAZTATU(a.ordutegia.tarteak[2].egunak == EGUN_GUZTIAK && a.ordutegia.tarteak[3].egunak == 0x40);
+    EGIAZTATU(a.ordutegia.tarteak[2].egunak == 0x1F && a.ordutegia.tarteak[3].egunak == 0x40);
     EGIAZTATU(a.ordutegia.tarteak[3].piztu_min == 1320 && a.ordutegia.tarteak[3].itzali_min == 360);
 
     // «/» gabe = egun guztiak; «/» batekin, 7 zifra 0/1

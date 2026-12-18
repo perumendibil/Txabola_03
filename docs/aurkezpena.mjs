@@ -30,6 +30,58 @@ export function erregelaZatiak(tarteak) {
 
 export const tarteTestua = (t) => `${t.piztu}–${t.itzali}`;
 
+/**
+ * Gaurko leihoak (firmwareko `gaur` edo `gaurkoLeihoak`) erregelako zatietara. Gaur hasi eta gauerdia zeharkatzen
+ * duena 24:00-an mozten da: biharko zatia ez da gaurkoa (atzokoaren buztana bere leiho propioa da, {00:00, itzali}).
+ */
+export function leihoZatiak(leihoak) {
+  return leihoak.map((l) => {
+    const a = minutuak(l.piztu);
+    const b = minutuak(l.itzali) > a ? minutuak(l.itzali) : EGUN_MINUTUAK;
+    return { ezkerra: (a / EGUN_MINUTUAK) * 100, zabalera: ((b - a) / EGUN_MINUTUAK) * 100 };
+  });
+}
+
+// Asteko egunen laburdurak euskaraz, astelehenetik igandera (firmwareko bitak bezala), eta izen osoak (aria-label, title)
+export const EGUN_LABURDURAK = ["Al", "Ar", "Az", "Og", "Ol", "Lr", "Ig"];
+export const EGUN_IZENAK = ["Astelehena", "Asteartea", "Asteazkena", "Osteguna", "Ostirala", "Larunbata", "Igandea"];
+
+/** «1111100» → «Al–Ol»; «1010100» → «Al, Az, Ol»; denak edo gabe → «egunero». */
+export function egunakTestua(egunak) {
+  if (!egunak || egunak === "1111111") return "egunero";
+  const aktiboak = [...egunak].map((c, i) => (c === "1" ? i : -1)).filter((i) => i >= 0);
+  const jarraituak = aktiboak.length > 1 && aktiboak.every((e, i) => i === 0 || e === aktiboak[i - 1] + 1);
+  if (jarraituak && aktiboak.length > 2) return `${EGUN_LABURDURAK[aktiboak[0]]}–${EGUN_LABURDURAK[aktiboak.at(-1)]}`;
+  if (jarraituak) return `${EGUN_LABURDURAK[aktiboak[0]]}–${EGUN_LABURDURAK[aktiboak[1]]}`;
+  return aktiboak.map((i) => EGUN_LABURDURAK[i]).join(", ");
+}
+
+// Txabolaren ordua (Europe/Madrid): ordutegiak hor betetzen dira. Mugikorrak beste ordu-zona bat izan dezake (bidaian).
+export const TXABOLA_ZONA = "Europe/Madrid";
+export const TXABOLA_ORDUA = new Intl.DateTimeFormat("eu", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TXABOLA_ZONA });
+const ORDU_LABURRA = TXABOLA_ORDUA;
+const ZATIAK = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TXABOLA_ZONA,
+});
+const EGUN_INGELESEZ = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Instante bat txabolako ordu lokalean: { eguna: 0 = astelehena … 6, minutuak: 0..1439 }. */
+export function txabolakoOrdua(ms) {
+  const z = Object.fromEntries(ZATIAK.formatToParts(ms).map((p) => [p.type, p.value]));
+  return { eguna: EGUN_INGELESEZ.indexOf(z.weekday), minutuak: Number(z.hour) * 60 + Number(z.minute) };
+}
+
+/** Tenporizadore aktiboaren esaldia txartelerako: «Itzalita 18:30 arte; gero piztuko da.» */
+export function tenporizadoreTestua(tenp) {
+  if (!tenp) return "";
+  const noiz = ORDU_LABURRA.format(tenp.amaiera_s * 1000);
+  const orain = tenp.piztuta ? "Piztuta" : "Itzalita";
+  const gero = tenp.ondoren === tenp.piztuta
+    ? (tenp.piztuta ? "piztuta jarraituko du" : "itzalita jarraituko du")
+    : (tenp.ondoren ? "piztuko da" : "itzaliko da");
+  return `${orain} ${noiz} arte; gero ${gero}.`;
+}
+
 const ORDUA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
@@ -39,23 +91,62 @@ const ORDUA = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function zirriborroaErakusteko(zirriborroa) {
   return {
     gaituta: zirriborroa.gaituta,
-    tarteak: zirriborroa.tarteak.filter((t) => ORDUA.test(t.piztu) && ORDUA.test(t.itzali) && t.piztu !== t.itzali),
+    mota: zirriborroa.mota ?? "franjak",
+    argi_orduak: zirriborroa.argi_orduak,
+    tarteak: zirriborroa.mota === "argia" ? []
+      : zirriborroa.tarteak.filter((t) => ORDUA.test(t.piztu) && ORDUA.test(t.itzali) && t.piztu !== t.itzali),
   };
+}
+
+/** Asteko eguna, astelehena 0 … igandea 6 (firmwarearen `egunak` bitak bezala). Data mugikorraren ordu lokalean. */
+export const astekoEguna = (data) => (data.getDay() + 6) % 7;
+
+const egunHorretan = (egunak, eguna) => (egunak ?? "1111111")[eguna] === "1";
+
+/**
+ * Franja moduko ordutegi baten gaurko leihoak (firmwareko `gaurko_leihoak` bezala, editoreko aurrebistarako):
+ * atzo hasi eta gauerdia zeharkatzen dutenen buztana {00:00, itzali}, eta gaur hasten direnak bere horretan.
+ */
+export function gaurkoLeihoak(tarteak, gaurkoEguna) {
+  const atzokoa = (gaurkoEguna + 6) % 7;
+  const buztanak = tarteak
+    .filter((t) => minutuak(t.piztu) > minutuak(t.itzali) && minutuak(t.itzali) > 0 && egunHorretan(t.egunak, atzokoa))
+    .map((t) => ({ piztu: "00:00", itzali: t.itzali }));
+  const gaurkoak = tarteak
+    .filter((t) => egunHorretan(t.egunak, gaurkoEguna))
+    .map((t) => ({ piztu: t.piztu, itzali: t.itzali }));
+  return [...buztanak, ...gaurkoak];
 }
 
 /** Zirriborroa gailuan gordetakoaren desberdina den («Gorde gabe» erakusteko). */
 export function zirriborroaAldatuta(zirriborroa, gordea) {
   // Tarterik gabe «gaituta» ez da ezer: editoreak hutsik dagoena gaituta irekitzen du, eta hori ez da aldaketa
+  const mota = (o) => o.mota ?? "franjak";
+  if (mota(zirriborroa) === "argia" || mota(gordea) === "argia") {
+    return mota(zirriborroa) !== mota(gordea) || zirriborroa.gaituta !== gordea.gaituta ||
+      zirriborroa.argi_orduak !== gordea.argi_orduak;
+  }
   if (zirriborroa.tarteak.length === 0 && gordea.tarteak.length === 0) return false;
-  const laburra = (o) => JSON.stringify([o.gaituta, o.tarteak.map((t) => [t.piztu, t.itzali])]);
+  const laburra = (o) => JSON.stringify([o.gaituta, o.tarteak.map((t) => [t.piztu, t.itzali, t.egunak ?? "1111111"])]);
   return laburra(zirriborroa) !== laburra(gordea);
 }
 
-/** Erreleko txartelaren azpiko esaldia. */
-export function ordutegiLaburpena(ordutegia) {
+/**
+ * Erreleko txartelaren azpiko esaldia (erregelaren legenda ere bada). gaur: gailuaren gaurko leihoak (argia moduan).
+ * Erregelako zati berdeak pizteko orduak dira; marratuak, desgaitutako ordutegi batenak (ez dira betetzen).
+ */
+export function ordutegiLaburpena(ordutegia, gaur = []) {
+  if (ordutegia.mota === "argia") {
+    if (!ordutegia.gaituta) return `Ordutegia desgaituta: argi orduak (${ordutegia.argi_orduak}) ez dira betetzen.`;
+    // gaur === null: zirriborroa, gorde gabe; eguzkiaren orduak gailuak bakarrik daki
+    if (gaur === null) return `Argi orduak: ${ordutegia.argi_orduak} egunean. Gaurko leihoa gailuak kalkulatuko du gordetzean.`;
+    const leihoa = gaur.length > 0 ? `Gaur ${gaur.map(tarteTestua).join(", ")}.` : "Gaur ez da piztuko: eguna nahikoa luzea da.";
+    return `Argi orduak: ${ordutegia.argi_orduak} egunean. ${leihoa}`;
+  }
   if (ordutegia.tarteak.length === 0) return "Ordutegirik ez.";
-  const zerrenda = ordutegia.tarteak.map(tarteTestua).join(", ");
-  // Erregelako zati berdeak pizteko orduak dira; marratuak, desgaitutako ordutegi batenak (ez dira betetzen)
+  // «–»-ren ondoren hitz-lotzailea (U+2060): «07:00–09:00» eta «(Al–Ol)» ez dira lerro-jauziz zatitzen
+  const loturik = (s) => s.replaceAll("–", "–\u2060");
+  const zerrenda = ordutegia.tarteak.map((t) => loturik(`${tarteTestua(t)} (${egunakTestua(t.egunak)})`)).join(", ");
   return ordutegia.gaituta ? `Pizteko orduak: ${zerrenda}.` : `Ordutegia desgaituta: ${zerrenda} ez da betetzen.`;
 }
 
@@ -109,6 +200,10 @@ export function gertaeraTestua(g, releak = []) {
       return `${releak[g.xehetasuna]?.izena ?? `${g.xehetasuna + 1}. errelea`} egoera lehenetsian jarri da`;
     case "biltegi_errorea":
       return "Memoria errorea";
+    case "tenporizadorea_hasi":
+      return `${releak[g.xehetasuna]?.izena ?? `${g.xehetasuna + 1}. errelea`}: tenporizadorea hasi da`;
+    case "tenporizadorea_amaitu":
+      return `${releak[g.xehetasuna]?.izena ?? `${g.xehetasuna + 1}. errelea`}: tenporizadorea amaitu da`;
     default:
       return g.mota; // firmware berriago baten mota: bere izenarekin
   }
