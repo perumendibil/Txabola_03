@@ -1,0 +1,110 @@
+<!doctype html>
+<!--
+  ESP32 simulagailua (proba-tresna, ez da aplikazioa). Plakarik gabe app-a probatzeko.
+  Modulu ES-ak ez dira file://-etik kargatzen: zerbitzari lokal bat behar da. Proiektuaren karpetatik:
+
+      python -m http.server 8000        (edo: npx serve .)
+      → ireki http://localhost:8000/probak/esp32_simulatua.html
+
+  Broker lokala (EMQX gabe):  cd probak && npm install   (behin)   eta gero   node probak/broker_lokala.mjs
+  Erabiltzailea eta pasahitza hemen idazten dira eta ez dira gordetzen.
+  KONTUZ: EMQX errealera konektatzen baduzu, egoera atxikia gainidatziko da; ez ezazu egin ESP32 benetakoa piztuta dagoenean.
+-->
+<html lang="eu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 simulagailua</title>
+<style>
+  body { font: 16px/1.4 system-ui, sans-serif; max-width: 42rem; margin: 1rem auto; padding: 0 1rem; }
+  label { display: block; margin: .4rem 0; }
+  input { font: inherit; padding: .2rem; }
+  button { font: inherit; padding: .3rem .7rem; margin: .2rem .2rem .2rem 0; }
+  pre { background: #f3f3f3; padding: .6rem; overflow: auto; max-height: 14rem; }
+  #egoera { min-height: 2rem; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>ESP32 simulagailua</h1>
+<p id="egoera">Deskonektatuta</p>
+
+<form id="konexioa">
+  <label>Brokerra (URL) <input id="url" size="40" value="ws://localhost:8083"></label>
+  <label>Erabiltzailea <input id="erabiltzailea" value="txabola-esp32" autocomplete="off"></label>
+  <label>Pasahitza <input id="pasahitza" type="password" autocomplete="off"></label>
+  <button type="submit">Konektatu</button>
+</form>
+
+<h2>Probak</h2>
+<label>Atzerapena aginduaren eta egoera berriaren artean (s)
+  <input id="atzerapena" type="number" min="0" step="0.1" value="0.5" style="width:5rem"></label>
+<label>RSSI (dBm) <input id="rssi" type="number" step="1" value="-70" style="width:5rem"></label>
+<button id="rssiEzarri" type="button">Aldatu RSSI</button>
+<label><input id="ordurikGabe" type="checkbox"> Ordurik gabe (ordua_s eta ntp_s = null)</label>
+<button id="deskonektatu" type="button">Deskonektatu zakar (LWT ikusteko)</button>
+
+<h2>Azken egoera</h2>
+<pre id="egoeraJson">-</pre>
+<h2>Egunkaria</h2>
+<pre id="egunkaria"></pre>
+
+<script type="module">
+import { sortu } from "./esp32_simulatua.mjs";
+
+const $ = (id) => document.getElementById(id);
+let simulagailua = null;
+
+function egunkarian(testua) {
+  const ordua = new Date().toLocaleTimeString();
+  $("egunkaria").textContent = `${ordua} ${testua}\n` + $("egunkaria").textContent; // textContent: kanpoko testua ez da HTML bezala irakurtzen
+}
+function pantailaEguneratu() {
+  if (!simulagailua) return;
+  $("egoeraJson").textContent = JSON.stringify(simulagailua.egoera, null, 1);
+  $("egoera").textContent = simulagailua.konektatuta ? "Konektatuta" : "Deskonektatuta";
+}
+
+$("konexioa").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (simulagailua) await simulagailua.itxi();
+  simulagailua = sortu({
+    url: $("url").value,
+    erabiltzailea: $("erabiltzailea").value,
+    pasahitza: $("pasahitza").value,
+    atzerapena_ms: Number($("atzerapena").value) * 1000,
+    log: (t) => { egunkarian(t); pantailaEguneratu(); },
+    aldatu: pantailaEguneratu,
+  });
+  try {
+    await simulagailua.prest;
+  } catch (err) {
+    egunkarian(`Ezin izan da konektatu: ${err.message}. Begiratu URLa, erabiltzailea eta pasahitza.`);
+  }
+  pantailaEguneratu();
+});
+
+function behar() {
+  if (!simulagailua) { egunkarian("Lehenengo konektatu."); return false; }
+  return true;
+}
+$("atzerapena").addEventListener("change", () => {
+  if (!behar()) return;
+  try { simulagailua.atzerapenaEzarri(Number($("atzerapena").value) * 1000); } catch (err) { egunkarian(err.message); }
+});
+$("rssiEzarri").addEventListener("click", () => {
+  if (!behar()) return;
+  simulagailua.rssiEzarri(Number($("rssi").value)).catch((err) => egunkarian(err.message));
+});
+$("ordurikGabe").addEventListener("change", () => {
+  if (!behar()) return;
+  simulagailua.ordurikGabe($("ordurikGabe").checked).catch((err) => egunkarian(err.message));
+});
+$("deskonektatu").addEventListener("click", () => {
+  if (!behar()) return;
+  simulagailua.deskonektatuZakar();
+  egunkarian("Deskonexio zakarra: brokerrak konektatuta = 0 argitaratu behar du.");
+  setTimeout(pantailaEguneratu, 200);
+});
+</script>
+</body>
+</html>

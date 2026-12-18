@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "docs/index.html"
+        ],
+        "createdAt": "2026-12-18T15:37:09.791Z",
+        "reason": "user confirmed: PLAN.md «Decisiones del usuario (2026-12-17)» punto 7, estilo «Caserío editorial» (papel cálido #F3EEE4), opción 3 de web-premium/estiloak.html"
+      }
+    ]
+  }
+}

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Txabola · elige estilo</title>
+<style>
+  body { margin: 0; padding: 32px 24px 48px; background: #F2F2F0; font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #111; }
+  h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 6px; }
+  p.sub { margin: 0 0 28px; color: #5f5f5a; font-size: 15px; }
+  .rejilla { display: grid; grid-template-columns: repeat(4, minmax(240px, 1fr)); gap: 20px; }
+  .op { background: #fff; border: 1px solid #e2e2de; border-radius: 18px; padding: 20px; }
+  .num { font-size: 44px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+  .nombre { font-size: 19px; font-weight: 600; margin: 8px 0 4px; }
+  .desc { font-size: 13.5px; color: #5f5f5a; line-height: 1.45; min-height: 58px; margin: 0 0 14px; }
+  svg { width: 100%; height: auto; display: block; }
+  @media (max-width: 1100px) { .rejilla { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) { .rejilla { grid-template-columns: 1fr; } body { padding: 24px 16px 40px; } }
+</style>
+</head>
+<body>
+<h1>Elige un estilo para la app (1, 2, 3 o 4)</h1>
+<p class="sub">Es la misma pantalla en los cuatro: estado de la conexión, el pastor encendido, la luz del gallinero apagada y el último evento.</p>
+<div class="rejilla">
+
+<div class="op">
+  <div class="num">1</div><div class="nombre">Claro sereno</div>
+  <p class="desc">Fondo casi blanco, tarjetas limpias con borde fino y un solo color de acento (verde) para lo encendido.</p>
+  <svg viewBox="135 6 130 248" xmlns="http://www.w3.org/2000/svg"><g font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <rect x="135" y="6" width="130" height="248" rx="20" fill="#F7F7F5" stroke="#CFCFCB"/>
+  <text x="149" y="38" font-size="16" font-weight="600" fill="#111" letter-spacing="-0.6">Txabola</text>
+  <circle cx="152" cy="50" r="3" fill="#1F9D55"/><text x="159" y="53" font-size="7.5" fill="#6B6B66">Konektatuta · −62 dBm</text>
+  <rect x="145" y="64" width="110" height="62" rx="14" fill="#FFF" stroke="#E3E3DF"/>
+  <text x="155" y="84" font-size="10" font-weight="600" fill="#111">Pastor</text>
+  <text x="155" y="97" font-size="7.5" fill="#6B6B66">Piztuta · 07:00–21:30</text>
+  <rect x="217" y="104" width="28" height="15" rx="7.5" fill="#1F9D55"/><circle cx="237" cy="111.5" r="5.5" fill="#FFF"/>
+  <rect x="145" y="134" width="110" height="62" rx="14" fill="#FFF" stroke="#E3E3DF"/>
+  <text x="155" y="154" font-size="10" font-weight="600" fill="#111">Oilo argia</text>
+  <text x="155" y="167" font-size="7.5" fill="#6B6B66">Itzalita · 18:00–22:00</text>
+  <rect x="217" y="174" width="28" height="15" rx="7.5" fill="#E3E3DF"/><circle cx="225" cy="181.5" r="5.5" fill="#FFF"/>
+  <text x="149" y="214" font-size="7.5" fill="#6B6B66">Azken gertaerak</text>
+  <rect x="145" y="220" width="110" height="22" rx="8" fill="#FFF" stroke="#E3E3DF"/>
+  <text x="153" y="234" font-size="7" fill="#111">Berrabiaraztea · 06:12</text>
+  </g></svg>
+</div>
+
+<div class="op">
+  <div class="num">2</div><div class="nombre">Noche de cuadra</div>
+  <p class="desc">Oscuro. Tarjetas un poco más claras que el fondo y un acento ámbar que «brilla» en lo encendido.</p>
+  <svg viewBox="135 6 130 248" xmlns="http://www.w3.org/2000/svg"><g font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <rect x="135" y="6" width="130" height="248" rx="20" fill="#0B0D10" stroke="#23272E"/>
+  <text x="149" y="38" font-size="16" font-weight="600" fill="#F2F2F2" letter-spacing="-0.6">Txabola</text>
+  <circle cx="152" cy="50" r="3" fill="#3DD68C"/><text x="159" y="53" font-size="7.5" fill="#8A9099">Konektatuta · −62 dBm</text>
+  <rect x="145" y="64" width="110" height="62" rx="16" fill="#17140D" stroke="#F5A524" stroke-opacity="0.55"/>
+  <text x="155" y="84" font-size="10" font-weight="600" fill="#F2F2F2">Pastor</text>
+  <text x="155" y="97" font-size="7.5" fill="#C9A15A">Piztuta · 07:00–21:30</text>
+  <rect x="217" y="104" width="28" height="15" rx="7.5" fill="#F5A524"/><circle cx="237" cy="111.5" r="5.5" fill="#0B0D10"/>
+  <rect x="145" y="134" width="110" height="62" rx="16" fill="#15181D" stroke="#23272E"/>
+  <text x="155" y="154" font-size="10" font-weight="600" fill="#F2F2F2">Oilo argia</text>
+  <text x="155" y="167" font-size="7.5" fill="#8A9099">Itzalita · 18:00–22:00</text>
+  <rect x="217" y="174" width="28" height="15" rx="7.5" fill="#2A2F37"/><circle cx="225" cy="181.5" r="5.5" fill="#8A9099"/>
+  <text x="149" y="214" font-size="7.5" fill="#8A9099">Azken gertaerak</text>
+  <rect x="145" y="220" width="110" height="22" rx="8" fill="#15181D" stroke="#23272E"/>
+  <text x="153" y="234" font-size="7" fill="#F2F2F2">Berrabiaraztea · 06:12</text>
+  </g></svg>
+</div>
+
+<div class="op">
+  <div class="num">3</div><div class="nombre">Caserío editorial</div>
+  <p class="desc">Fondo color papel cálido, títulos con serifa (como un libro), horas en letra de máquina y verde bosque como acento.</p>
+  <svg viewBox="135 6 130 248" xmlns="http://www.w3.org/2000/svg">
+  <rect x="135" y="6" width="130" height="248" rx="20" fill="#F3EEE4" stroke="#CFC4AE"/>
+  <text x="149" y="40" font-family="Georgia,Times New Roman,serif" font-size="19" fill="#1E2A22" letter-spacing="-0.4">Txabola</text>
+  <circle cx="152" cy="51" r="3" fill="#2F5D3A"/><text x="159" y="54" font-family="Consolas,ui-monospace,monospace" font-size="7" fill="#6E6A5E">KONEKTATUTA · −62 dBm</text>
+  <rect x="145" y="64" width="110" height="62" rx="10" fill="#FBF8F2" stroke="#E2D9C8"/>
+  <text x="155" y="85" font-family="Georgia,Times New Roman,serif" font-size="11.5" fill="#1E2A22">Pastor</text>
+  <text x="155" y="98" font-family="Consolas,ui-monospace,monospace" font-size="7" fill="#2F5D3A">PIZTUTA · 07:00–21:30</text>
+  <rect x="217" y="104" width="28" height="15" rx="7.5" fill="#2F5D3A"/><circle cx="237" cy="111.5" r="5.5" fill="#FBF8F2"/>
+  <rect x="145" y="134" width="110" height="62" rx="10" fill="#FBF8F2" stroke="#E2D9C8"/>
+  <text x="155" y="155" font-family="Georgia,Times New Roman,serif" font-size="11.5" fill="#1E2A22">Oilo argia</text>
+  <text x="155" y="168" font-family="Consolas,ui-monospace,monospace" font-size="7" fill="#6E6A5E">ITZALITA · 18:00–22:00</text>
+  <rect x="217" y="174" width="28" height="15" rx="7.5" fill="#E2D9C8"/><circle cx="225" cy="181.5" r="5.5" fill="#FBF8F2"/>
+  <text x="149" y="214" font-family="Georgia,Times New Roman,serif" font-size="8.5" font-style="italic" fill="#6E6A5E">Azken gertaerak</text>
+  <line x1="145" y1="221" x2="255" y2="221" stroke="#CFC4AE"/>
+  <text x="149" y="235" font-family="Consolas,ui-monospace,monospace" font-size="6.5" fill="#1E2A22">06:12 Berrabiaraztea</text>
+  </svg>
+</div>
+
+<div class="op">
+  <div class="num">4</div><div class="nombre">Baldosas grandes</div>
+  <p class="desc">Cuadrados grandes y fáciles de pulsar; lo encendido se rellena de color. Es el que mejor crece con más relés y sensores.</p>
+  <svg viewBox="135 6 130 248" xmlns="http://www.w3.org/2000/svg"><g font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <rect x="135" y="6" width="130" height="248" rx="20" fill="#EDEFF2" stroke="#C4C9D1"/>
+  <text x="149" y="38" font-size="16" font-weight="700" fill="#14161A" letter-spacing="-0.6">Txabola</text>
+  <rect x="147" y="45" width="90" height="13" rx="6.5" fill="#FFF"/><circle cx="155" cy="51.5" r="3" fill="#22A559"/><text x="161" y="54" font-size="7" fill="#5E6470">Konektatuta · −62 dBm</text>
+  <rect x="145" y="66" width="52" height="56" rx="14" fill="#FFB020"/>
+  <text x="151" y="103" font-size="8.5" font-weight="700" fill="#14161A">Pastor</text>
+  <text x="151" y="114" font-size="6.5" fill="#5A3F00">Piztuta</text>
+  <rect x="203" y="66" width="52" height="56" rx="14" fill="#FFF"/>
+  <text x="209" y="103" font-size="8.5" font-weight="700" fill="#14161A">Oilo argia</text>
+  <text x="209" y="114" font-size="6.5" fill="#5E6470">Itzalita</text>
+  <rect x="145" y="128" width="52" height="56" rx="14" fill="#FFF"/>
+  <text x="151" y="150" font-size="13" font-weight="700" fill="#14161A" letter-spacing="-0.4">14,2°</text>
+  <text x="151" y="176" font-size="6.5" fill="#5E6470">Tenperatura</text>
+  <rect x="203" y="128" width="52" height="56" rx="14" fill="#FFF" fill-opacity="0.5" stroke="#C4C9D1" stroke-dasharray="3 3"/>
+  <text x="225" y="161" font-size="14" fill="#9AA1AC">+</text>
+  <text x="149" y="204" font-size="7.5" font-weight="600" fill="#5E6470">Azken gertaerak</text>
+  <rect x="145" y="210" width="110" height="22" rx="10" fill="#FFF"/>
+  <text x="153" y="224" font-size="7" fill="#14161A">Berrabiaraztea · 06:12</text>
+  </g></svg>
+</div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Txabola: teilatu zabaleko etxea eta hesia, basoko berdearen gainean. Dena erdiko % 80an (ikono «maskable»). -->
+  <rect width="512" height="512" fill="#2F5D3A"/>
+  <g fill="none" stroke="#F3EEE4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M124 252 L256 164 L388 252" stroke-width="24"/>
+    <path d="M160 236 V326 H352 V236" stroke-width="22"/>
+    <path d="M112 368 H400 M142 340 V394 M212 340 V394 M300 340 V394 M370 340 V394" stroke-width="14"/>
+  </g>
+</svg>

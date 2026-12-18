@@ -1,0 +1,9 @@
+# Pasahitzak: biltegia publikoa da
+src/sekretuak.h
+# Ordenagailuko proben exekutagarriak
+*.exe
+probak/node_modules/
+# Claude Code-en ezarpen lokalak
+.claude/
+# Impeccable-ren cachea (config.json bai, gordetzen da)
+hook.cache.json

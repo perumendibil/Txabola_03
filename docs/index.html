@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="eu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Pasahitza mugikorrean gordetzen da (localStorage): beste jatorri edo script bati ez zaio ezer kargatzen uzten.
+     connect-src: EMQX (WSS, edozein ataka) eta proba lokaleko brokerra. worker-src blob:: MQTT.js-ek bere tenporizadoreak
+     worker batean jartzen ditu, atzealdeko fitxan nabigatzaileak keepalive-a ez moteltzeko. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' wss://*.emqxsl.com:* ws://localhost:* ws://127.0.0.1:*; manifest-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f3eee4">
+<meta name="description" content="Txabolako pastorea eta oilategiko argia, etxetik">
+<title>Txabola</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ikonoak/ikonoa.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="ikonoak/ikonoa-180.png">
+<link rel="preload" href="letrak/literata.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="itxura.css">
+<script type="module" src="interfazea.js"></script>
+</head>
+<body>
+
+<noscript><p class="oharra">Aplikazio honek JavaScript behar du.</p></noscript>
+
+<!-- 1. Saioa hasi -->
+<main id="sarrera" class="sarrera" hidden>
+  <h1>Txabola</h1>
+  <p class="sarrera__azalpena">Pastorea eta oilategiko argia, etxetik. Sartu familiaren erabiltzailearekin.</p>
+  <form id="sarrera-formularioa" novalidate>
+    <div class="eremua">
+      <label for="erabiltzailea">Erabiltzailea</label>
+      <input id="erabiltzailea" name="erabiltzailea" autocomplete="username" autocapitalize="none" spellcheck="false"
+             aria-describedby="erabiltzailea-errorea">
+      <p id="erabiltzailea-errorea" class="errorea" aria-live="polite"></p>
+    </div>
+    <div class="eremua">
+      <label for="pasahitza">Pasahitza</label>
+      <input id="pasahitza" name="pasahitza" type="password" autocomplete="current-password"
+             aria-describedby="pasahitza-errorea">
+      <p id="pasahitza-errorea" class="errorea" aria-live="polite"></p>
+    </div>
+    <button id="sarrera-botoia" class="botoia" type="submit">Sartu</button>
+    <p id="sarrera-egoera" class="sarrera__egoera" aria-live="polite"></p>
+  </form>
+</main>
+
+<!-- 2. Panela -->
+<div id="aplikazioa" class="panela" hidden>
+  <header class="goiburua">
+    <div>
+      <h1>Txabola</h1>
+      <p id="konexioa" class="konexioa" aria-live="polite"><span class="konexioa__puntua" aria-hidden="true"></span><span id="konexioa-testua">Konektatzen…</span></p>
+    </div>
+    <button id="irten" class="botoia botoia--isila" type="button">Irten</button>
+  </header>
+
+  <div class="sareta">
+    <section class="gailua" aria-labelledby="gailua-izenburua">
+      <h2 id="gailua-izenburua" class="atala__izenburua">Txabolako gailua</h2>
+      <dl class="datuak">
+        <div class="datua"><dt>Egoera</dt><dd id="gailua-egoera">—</dd></div>
+        <div class="datua"><dt>Gailuaren ordua</dt><dd id="gailua-ordua">—</dd></div>
+        <div class="datua"><dt>Ordua zuzendua</dt><dd id="gailua-ntp">—</dd></div>
+        <div class="datua"><dt>Piztuta</dt><dd id="gailua-piztuta">—</dd></div>
+      </dl>
+      <p id="gailua-azkena" class="gailua__azkena"></p>
+      <p id="gailua-oharra" class="oharra" hidden></p>
+      <p id="biltegi-oharra" class="oharra" hidden>Gailuak ezin du bere memorian ezer gorde. Argia joaten bada, erreleak aurreko egoerara itzul daitezke.</p>
+    </section>
+
+    <section class="releak" aria-label="Erreleak" id="releak"></section>
+
+    <section class="sentsoreak" aria-labelledby="sentsoreak-izenburua">
+      <h2 id="sentsoreak-izenburua" class="atala__izenburua">Sentsoreak</h2>
+      <ul id="sentsoreak" class="zerrenda"></ul>
+    </section>
+
+    <section class="gertaerak" aria-labelledby="gertaerak-izenburua">
+      <h2 id="gertaerak-izenburua" class="atala__izenburua">Azken gertaerak</h2>
+      <ol id="gertaerak"></ol>
+    </section>
+  </div>
+
+  <footer class="oina"><p>Erreleen egoera gailuak baieztatzen duenean bakarrik agertzen da. Ordutegiak gailuaren orduaz betetzen dira, internetik gabe ere.</p></footer>
+</div>
+
+<template id="rele-txantiloia">
+  <article class="rele">
+    <div class="rele__goia">
+      <div>
+        <h2 class="rele__izena"></h2>
+        <p class="rele__egoera" aria-live="polite"></p>
+        <p class="rele__mezua" aria-live="polite"></p>
+      </div>
+      <label class="etengailua">
+        <input type="checkbox" role="switch" class="rele__etengailua">
+        <span class="etengailua__pista" aria-hidden="true"></span>
+      </label>
+    </div>
+
+    <figure class="erregela">
+      <div class="erregela__eremua">
+        <div class="erregela__pista"><div class="erregela__tarteak"></div></div>
+        <div class="erregela__orain" aria-hidden="true"><span class="erregela__orain-ordua"></span></div>
+      </div>
+      <div class="erregela__orduak" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <figcaption class="erregela__laburpena"></figcaption>
+    </figure>
+
+    <details class="editorea">
+      <summary>Ordutegia aldatu</summary>
+      <form novalidate>
+       <fieldset class="editorea__eremuak">
+        <div class="aukera">
+          <span class="aukera__testua">Ordutegia gaituta</span>
+          <label class="etengailua">
+            <input type="checkbox" role="switch" class="editorea__gaituta">
+            <span class="etengailua__pista" aria-hidden="true"></span>
+          </label>
+        </div>
+        <ol class="tarteak"></ol>
+        <p class="errorea editorea__errorea" aria-live="polite"></p>
+        <div class="editorea__ekintzak">
+          <button type="button" class="esteka editorea__gehitu">Gehitu tartea</button>
+        </div>
+        <div class="editorea__ekintzak">
+          <button type="submit" class="botoia editorea__gorde">Gorde ordutegia</button>
+          <button type="button" class="botoia botoia--isila editorea__utzi">Utzi</button>
+          <p class="editorea__egoera" aria-live="polite"></p>
+        </div>
+       </fieldset>
+      </form>
+    </details>
+  </article>
+</template>
+
+<template id="tarte-txantiloia">
+  <li class="tartea">
+    <label><span class="tartea__piztu-testua">Piztu</span><input type="time" step="60" class="tartea__piztu" required></label>
+    <label><span class="tartea__itzali-testua">Itzali</span><input type="time" step="60" class="tartea__itzali" required></label>
+    <button type="button" class="tartea__kendu">Kendu</button>
+    <p class="errorea tartea__errorea"></p>
+  </li>
+</template>
+
+</body>
+</html>

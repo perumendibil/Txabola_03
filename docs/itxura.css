@@ -1,0 +1,384 @@
+/* itxura.css: «Caserío editorial». Papera bero, Literata (liburu-letra) testuetan eta IBM Plex Mono orduetan.
+   Ausardia bakarra: erreleko 24 orduko erregela (eguna begi-kolpe batean). Gainerakoa isila. */
+
+@font-face {
+  font-family: "Literata";
+  src: url("letrak/literata.woff2") format("woff2");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Literata";
+  src: url("letrak/literata-etzana.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("letrak/plexmono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("letrak/plexmono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
+:root {
+  --papera: #f3eee4;      /* atzealdea */
+  --orria: #fbf8f2;       /* erreleen orria */
+  --marra: #ddd3c0;       /* marra finak */
+  --marra-iluna: #c4b89f; /* pistak eta ertzak */
+  --tinta: #1e2a22;       /* testua */
+  --lauso: #615b4e;       /* bigarren mailako testua (5,6:1 paperaren gainean) */
+  --basoa: #2f5d3a;       /* piztuta, ekintza nagusia */
+  --herdoila: #9a3a22;    /* erroreak bakarrik */
+
+  --serifa: "Literata", Georgia, "Times New Roman", serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+
+  --t: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  --erradioa: 14px;
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--papera);
+  color: var(--tinta);
+  font: 400 17px/1.55 var(--serifa);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+
+[hidden] { display: none !important; }
+
+h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+
+button, input { font: inherit; color: inherit; }
+
+:focus-visible { outline: 3px solid var(--basoa); outline-offset: 3px; border-radius: 4px; }
+
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+.ezkutua {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Botoiak
+   --------------------------------------------------------------------------- */
+
+.botoia {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 18px;
+  border: 1px solid var(--basoa); border-radius: 10px;
+  background: var(--basoa); color: var(--orria);
+  font-weight: 500; font-size: 16px; letter-spacing: 0.005em;
+  cursor: pointer; transition: background-color var(--t), border-color var(--t), color var(--t);
+}
+.botoia:hover { background: #264d30; border-color: #264d30; }
+.botoia:disabled { background: var(--marra); border-color: var(--marra); color: var(--lauso); cursor: not-allowed; }
+
+.botoia--isila { background: transparent; color: var(--tinta); border-color: var(--marra-iluna); }
+.botoia--isila:hover { background: var(--orria); border-color: var(--lauso); }
+
+.esteka {
+  border: 0; background: none; padding: 10px 2px; min-height: 44px; cursor: pointer;
+  color: var(--basoa); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px;
+}
+.esteka:hover { text-decoration-thickness: 2px; }
+.esteka:disabled { color: var(--lauso); text-decoration: none; cursor: not-allowed; }
+
+.errorea { color: var(--herdoila); font-size: 15px; line-height: 1.4; }
+.errorea:empty { display: none; }
+
+/* ---------------------------------------------------------------------------
+   Sarrera (saioa hasi)
+   --------------------------------------------------------------------------- */
+
+.sarrera {
+  min-height: 100dvh;
+  display: grid; align-content: center;
+  padding: 48px 24px calc(48px + env(safe-area-inset-bottom));
+  max-width: 420px; margin: 0 auto;
+}
+.sarrera h1 {
+  font-size: 56px; line-height: 1; font-weight: 500; letter-spacing: -0.03em;
+}
+.sarrera__azalpena { margin-top: 14px; color: var(--lauso); font-size: 18px; max-width: 30ch; }
+.sarrera form { margin-top: 40px; display: grid; gap: 22px; }
+.eremua { display: grid; gap: 6px; }
+.eremua label { font-weight: 500; font-size: 16px; }
+.eremua input {
+  min-height: 48px; padding: 10px 14px;
+  border: 1px solid var(--marra-iluna); border-radius: 10px;
+  background: var(--orria);
+  font-size: 17px;
+}
+.eremua input:focus-visible { outline-offset: 1px; }
+.eremua input[aria-invalid="true"] { border-color: var(--herdoila); }
+.sarrera .botoia { justify-self: start; min-width: 140px; margin-top: 4px; }
+.sarrera__egoera { color: var(--lauso); font-size: 15px; min-height: 1.4em; }
+
+/* ---------------------------------------------------------------------------
+   Panela: goiburua eta sareta
+   --------------------------------------------------------------------------- */
+
+.panela {
+  max-width: 1120px; margin: 0 auto;
+  padding: calc(20px + env(safe-area-inset-top)) 20px calc(48px + env(safe-area-inset-bottom));
+}
+
+.goiburua {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding-bottom: 18px; border-bottom: 1px solid var(--marra-iluna);
+}
+.goiburua h1 { font-size: clamp(40px, 3.4vw, 52px); line-height: 1.05; font-weight: 500; letter-spacing: -0.025em; }
+.konexioa { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 15px; color: var(--lauso); }
+.konexioa__puntua {
+  width: 9px; height: 9px; border-radius: 50%; flex: none;
+  background: var(--marra-iluna);
+}
+.konexioa[data-egoera="konektatuta"] .konexioa__puntua { background: var(--basoa); }
+.konexioa[data-egoera="errorea"] .konexioa__puntua,
+.konexioa[data-egoera="baimenik_ez"] .konexioa__puntua { background: var(--herdoila); }
+.konexioa[data-egoera="errorea"] { color: var(--herdoila); }
+
+.sareta {
+  display: grid; gap: 40px; margin-top: 28px;
+  /* Mugikorrean erreleak lehenengo: aplikazioa horretarako irekitzen da */
+  grid-template-areas: "releak" "gailua" "sentsoreak" "gertaerak";
+}
+.gailua { grid-area: gailua; }
+.releak { grid-area: releak; display: grid; gap: 20px; align-content: start; }
+.sentsoreak { grid-area: sentsoreak; }
+.gertaerak { grid-area: gertaerak; }
+
+@media (min-width: 960px) {
+  .panela { padding-left: 40px; padding-right: 40px; }
+  .sareta {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    grid-template-areas: "releak gailua" "releak sentsoreak" "releak gertaerak";
+    grid-template-rows: auto auto 1fr;
+    column-gap: 56px; row-gap: 40px;
+  }
+}
+
+.atala__izenburua {
+  font-size: 20px; line-height: 1.15; font-style: italic; font-weight: 400; letter-spacing: -0.005em;
+  padding-bottom: 12px; border-bottom: 1px solid var(--marra-iluna);
+}
+
+/* ---------------------------------------------------------------------------
+   Gailua (ESP32): lau datu, Plausible-ren adierazle-errenkada bezala
+   --------------------------------------------------------------------------- */
+
+.datuak {
+  display: grid; grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--marra);
+}
+.datua { padding: 14px 0 14px; border-bottom: 1px solid var(--marra); }
+.datua:nth-last-child(-n + 2) { border-bottom: 0; }
+.datua:nth-child(odd) { padding-right: 12px; }
+.datua:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--marra); }
+.datua dt { font-size: 14px; color: var(--lauso); }
+.datua dd { margin-top: 2px; font-family: var(--mono); font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.datua dd[data-ohartu] { color: var(--herdoila); }
+.gailua__azkena { margin-top: 10px; font-size: 15px; color: var(--lauso); font-variant-numeric: tabular-nums; }
+.gailua__azkena:empty { display: none; }
+
+.oharra {
+  margin-top: 14px; padding: 12px 14px;
+  border: 1px solid rgb(154 58 34 / 0.45); border-radius: 8px; background: var(--orria);
+  font-size: 15px; line-height: 1.45; color: var(--herdoila);
+}
+.oharra--isila { border-color: var(--marra); color: var(--lauso); }
+
+/* ---------------------------------------------------------------------------
+   Erreleak
+   --------------------------------------------------------------------------- */
+
+.rele {
+  background: var(--orria);
+  border: 1px solid var(--marra);
+  border-radius: var(--erradioa);
+  padding: 22px 20px 8px;
+}
+.rele__goia { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.rele h2 { font-size: 30px; line-height: 1.1; font-weight: 500; letter-spacing: -0.02em; }
+/* Egoera baieztatua: puntu betea (piztuta), hutsa (itzalita) edo marratua (ez dakigu / zain) */
+.rele__egoera { display: flex; align-items: center; gap: 9px; margin-top: 6px; font-size: 17px; font-weight: 500; color: var(--lauso); }
+.rele__egoera::before {
+  content: ""; width: 10px; height: 10px; border-radius: 50%; flex: none;
+  border: 1.5px solid var(--marra-iluna); background: transparent;
+}
+.rele[data-erakutsi="piztuta"] .rele__egoera { color: var(--basoa); font-weight: 600; }
+.rele[data-erakutsi="piztuta"] .rele__egoera::before { background: var(--basoa); border-color: var(--basoa); }
+.rele[data-erakutsi="itzalita"] .rele__egoera { color: var(--tinta); }
+.rele[data-erakutsi="itzalita"] .rele__egoera::before { border-color: var(--tinta); }
+.rele[data-erakutsi="ezezaguna"] .rele__egoera::before,
+.rele[data-erakutsi="zain"] .rele__egoera::before { border-style: dashed; border-color: var(--lauso); }
+.rele__mezua { margin-top: 4px; font-size: 15px; color: var(--lauso); min-height: 0; }
+.rele__mezua[data-mota="errorea"] { color: var(--herdoila); }
+.rele__mezua:empty { display: none; }
+
+/* Etengailua: checkbox ikusezina (role=switch) + pista. Firefox-ek ez du ::before onartzen input-etan. */
+.etengailua { position: relative; display: inline-flex; flex: none; cursor: pointer; padding: 4px; margin: -4px; }
+.etengailua input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.etengailua__pista {
+  position: relative; width: 68px; height: 38px; border-radius: 999px;
+  background: var(--marra); border: 1px solid var(--marra-iluna);
+  transition: background-color var(--t), border-color var(--t);
+}
+.etengailua__pista::before {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 30px; height: 30px; border-radius: 50%;
+  background: #fffdf8; box-shadow: 0 1px 2px rgb(30 42 34 / 0.28);
+  transition: transform var(--t);
+}
+.etengailua input:checked + .etengailua__pista { background: var(--basoa); border-color: var(--basoa); }
+.etengailua input:checked + .etengailua__pista::before { transform: translateX(30px); }
+.etengailua input:focus-visible + .etengailua__pista { outline: 3px solid var(--basoa); outline-offset: 3px; }
+.etengailua input:disabled { cursor: not-allowed; }
+.etengailua input:disabled + .etengailua__pista { opacity: 0.55; }
+
+/* Mugimendu bakarra: agindua bidalita, pistak marra mugikorrak ditu ESP32-ak baieztatu arte;
+   baieztatzean kolore betea hartzen du. */
+.etengailua[data-zain] .etengailua__pista {
+  border-color: var(--basoa);
+  background-image: repeating-linear-gradient(-45deg, rgb(47 93 58 / 0.28) 0 6px, transparent 6px 12px);
+  background-size: 34px 34px;
+  animation: zain-marrak 0.9s linear infinite;
+}
+/* Zain dagoen bitartean pista ez da inoiz berde betea: berde betea = gailuak baieztatuta bakarrik */
+.etengailua[data-zain] input + .etengailua__pista { background-color: var(--papera); }
+.etengailua[data-zain] input:disabled + .etengailua__pista { opacity: 1; }
+@keyframes zain-marrak { to { background-position: 34px 0; } }
+
+/* Eguneko erregela: 24 ordu, tarteak basoko berdez eta «orain» marra bere orduarekin. Panelaren elementu nagusia. */
+.erregela { margin-top: 18px; }
+.erregela__eremua { position: relative; padding-top: 20px; }
+.erregela__pista {
+  position: relative; height: 44px;
+  background: var(--papera); border: 1px solid var(--marra-iluna); border-radius: 4px;
+  overflow: hidden;
+}
+@media (max-width: 480px) { .erregela__pista { height: 40px; } }
+@media (min-width: 960px) { .erregela__pista { height: 52px; } }
+.erregela__pista::before { /* hiru orduko zatiketak */
+  content: ""; position: absolute; inset: 0;
+  background-image: linear-gradient(to right, var(--marra) 1px, transparent 1px);
+  background-size: calc(100% / 8) 100%;
+}
+.erregela__tartea { position: absolute; top: 0; bottom: 0; background: var(--basoa); }
+.erregela[data-itzalita] .erregela__tartea {
+  background: repeating-linear-gradient(-45deg, var(--marra-iluna) 0 3px, transparent 3px 7px);
+  border-left: 1px solid var(--lauso); border-right: 1px solid var(--lauso);
+}
+.erregela__orain { position: absolute; top: 16px; bottom: -3px; width: 3px; margin-left: -1.5px; background: var(--tinta); border-radius: 2px; }
+.erregela__orain-ordua {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 0 3px 1px;
+  background: var(--orria); /* txartelaren gainean, ez marraren gainean */
+  font: 500 12px/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--tinta); white-space: nowrap;
+}
+/* Erregelaren ertzetan etiketa ez da txarteletik ateratzen */
+.erregela__orain[data-ertza="ezkerra"] .erregela__orain-ordua { left: 0; transform: none; }
+.erregela__orain[data-ertza="eskuina"] .erregela__orain-ordua { left: auto; right: 0; transform: none; }
+.erregela__orduak {
+  display: flex; justify-content: space-between; margin-top: 5px;
+  font-family: var(--mono); font-size: 13px; color: var(--lauso);
+}
+/* Laburpena da erregelaren legenda ere: lauki berdea = beteko da; marratua = desgaituta, ez da beteko */
+.erregela__laburpena { display: flex; align-items: baseline; gap: 9px; margin-top: 6px; font-size: 15px; color: var(--lauso); text-wrap: pretty; }
+.erregela__laburpena::before {
+  content: ""; flex: none; width: 13px; height: 13px; border-radius: 2px; transform: translateY(2px);
+  background: var(--basoa);
+}
+.erregela[data-itzalita] .erregela__laburpena::before {
+  background: repeating-linear-gradient(-45deg, var(--lauso) 0 1.5px, transparent 1.5px 4px); border: 1px solid var(--lauso);
+}
+.erregela[data-hutsik] .erregela__laburpena::before { display: none; }
+/* Editorean gorde gabeko aldaketak: erregelaren ertza marratua eta testua basoko kolorean */
+.erregela[data-zirriborroa] .erregela__pista { border-style: dashed; border-color: var(--basoa); }
+.erregela[data-zirriborroa] .erregela__laburpena { color: var(--basoa); }
+/* Ordutegia desgaituta editorean: tarteak itzalita ikusten dira */
+.editorea form[data-itzalita] .aukera__testua { color: var(--lauso); }
+.editorea form[data-itzalita] .tarteak { opacity: 0.6; }
+
+/* Ordutegia aldatzeko editorea */
+.editorea { margin-top: 10px; border-top: 1px solid var(--marra); }
+.editorea summary {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 52px; cursor: pointer; list-style: none;
+  font-weight: 500; color: var(--basoa);
+}
+.editorea summary::-webkit-details-marker { display: none; }
+.editorea summary::after {
+  content: ""; width: 9px; height: 9px; margin-right: 4px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--t);
+}
+.editorea[open] summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+.editorea__eremuak { display: grid; gap: 14px; padding: 4px 0 18px; margin: 0; border: 0; min-width: 0; }
+
+.aukera { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.aukera .etengailua__pista { width: 52px; height: 30px; }
+.aukera .etengailua__pista::before { width: 22px; height: 22px; }
+.aukera .etengailua input:checked + .etengailua__pista::before { transform: translateX(22px); }
+
+.tarteak { display: grid; gap: 10px; }
+.tartea { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+.tartea label { display: grid; gap: 4px; font-size: 14px; color: var(--lauso); }
+.tartea input[type="time"] {
+  min-height: 46px; padding: 8px 10px; width: 100%;
+  border: 1px solid var(--marra-iluna); border-radius: 10px; background: #fffdf8;
+  font-family: var(--mono); font-size: 17px; font-variant-numeric: tabular-nums;
+}
+.tartea input[aria-invalid="true"] { border-color: var(--herdoila); }
+.tartea__kendu {
+  min-height: 46px; min-width: 72px; padding: 0 14px; white-space: nowrap;
+  border: 1px solid var(--marra-iluna); border-radius: 10px; background: transparent; cursor: pointer;
+  color: var(--lauso); font-size: 15px;
+}
+.tartea__kendu:hover { color: var(--herdoila); border-color: var(--herdoila); }
+.tartea .errorea { grid-column: 1 / -1; }
+.tarteak__hutsik { color: var(--lauso); font-size: 15px; }
+.editorea__ekintzak { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 4px; }
+.editorea__egoera { font-size: 15px; color: var(--lauso); }
+.editorea__egoera[data-mota="errorea"] { color: var(--herdoila); }
+
+/* ---------------------------------------------------------------------------
+   Sentsoreak eta gertaerak
+   --------------------------------------------------------------------------- */
+
+.zerrenda li {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+  padding: 12px 0; border-bottom: 1px solid var(--marra);
+}
+.zerrenda .balioa { font-family: var(--mono); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.gertaera {
+  display: grid; grid-template-columns: 4.75rem 1fr; gap: 14px;
+  padding: 11px 0; border-bottom: 1px solid var(--marra);
+  font-size: 16px; line-height: 1.4;
+}
+.gertaera time, .gertaera__ordua { font-family: var(--mono); font-size: 15px; color: var(--lauso); padding-top: 1px; }
+.gertaera__iraupena { color: var(--lauso); }
+.gertaerak__hutsik { padding: 14px 0; color: var(--lauso); font-size: 15px; }
+
+.oina { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--marra); color: var(--lauso); font-size: 16px; }
+.oina p { max-width: 68ch; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
+}

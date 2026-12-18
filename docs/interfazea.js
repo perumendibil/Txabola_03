@@ -1,0 +1,758 @@
+// docs/interfazea.js: aplikazioaren bi pantailak (saioa hasi eta panela) eta DOMa.
+// Arauak docs/logika.mjs-n, sarea docs/sarea.mjs-n eta testuak docs/aurkezpena.mjs-n daude; hemen ez dago araurik.
+// Brokerretik datorren guztia (izenak, gaiak, testuak) textContent-ekin sartzen da, inoiz ez HTML gisa:
+// pasahitza mugikorrean dago eta HTML txertatu bat irakurtzeko gai litzateke.
+import {
+  GAIA_EGOERA, GAIA_KONEKTATUTA, GAIA_ERREGISTROA, GAIA_ERANTZUNA, AGINDU_AURREKARIA, AGINDU_TARTE_MAX,
+  egoeraIrakurri, erregistroaIrakurri, erantzunaIrakurri, egoeraFreskoa, releErakusteko,
+  ordutegiaBalidatu, releAgindua, ordutegiAgindua, zainDaudenakEguneratu, saioaBalidatu,
+} from "./logika.mjs";
+import { BROKER_URL, konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu } from "./sarea.mjs";
+import {
+  EGUN_MINUTUAK, erregelaZatiak, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
+  iraupenaTestua, duelaTestua, zenbakiaTestua,
+  gertaeraTestua, ERANTZUN_TESTUAK,
+} from "./aurkezpena.mjs";
+
+const ARRAKASTA_MEZUA_MS = 5000; // «Ordutegia gordeta» bezalako mezuak zenbat irauten duten
+
+const $ = (id) => document.getElementById(id);
+
+// Aplikazioaren egoera osoa. marraztu()-k hemendik bakarrik irakurtzen du.
+const app = {
+  belaunaldia: 0,            // konexio bakoitzak berea: konexio zaharraren deiak ez nahasteko
+  bezeroa: null,
+  saioa: null,
+  saioaGordeta: false,
+  konexioa: "deskonektatuta",
+  konexioXehetasuna: "",
+  gailua: null,              // "1" linean | "0" lineaz kanpo | null ez dakigu (txabola/konektatuta)
+  egoera: null,
+  egoeraAtxikia: true,
+  egoeraJasoa_ms: 0,
+  egoeraErrorea: "",
+  erregistroa: null,
+  zainak: [],                // bidalitako aginduak, baieztapenaren zain (logika.mjs: zainDaudenakEguneratu)
+  mezuak: new Map(),         // releId → { mota: "errorea" | "isila", testua, iraungi_ms? }
+  editoreMezuak: new Map(),  // releId → { mota, testua }
+  txartelak: new Map(),      // releId → txartelaren elementuak eta zirriborroa
+  txartelenGakoa: "",
+};
+
+// ---------------------------------------------------------------------------
+// Brokerra eta saioa
+// ---------------------------------------------------------------------------
+
+function brokerUrla() {
+  // Proba lokalean bakarrik (probak/broker_lokala.mjs): GitHub Pages-en «?broker=» esteka batek
+  // gordetako pasahitza beste broker batera bidaliko luke.
+  // Eta orduan ere broker lokal bat bakarrik (ws://localhost edo 127.0.0.1): beste edozein helbide arrotza izan daiteke.
+  const lokala = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const parametroa = new URLSearchParams(location.search).get("broker");
+  if (lokala && parametroa && /^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(parametroa)) return parametroa;
+  return BROKER_URL;
+}
+
+function konexioaHasi(saioa) {
+  if (app.bezeroa) deskonektatu(app.bezeroa);
+  const belaunaldia = ++app.belaunaldia;
+  Object.assign(app, {
+    saioa, saioaGordeta: false, gailua: null, egoera: null, egoeraErrorea: "", erregistroa: null, zainak: [],
+  });
+  app.mezuak.clear();
+  app.editoreMezuak.clear();
+  app.bezeroa = konektatu(brokerUrla(), saioa.erabiltzailea, saioa.pasahitza, {
+    mezua: (gaia, testua, atxikia) => { if (belaunaldia === app.belaunaldia) mezuaJaso(gaia, testua, atxikia); },
+    konexioa: (egoera, xehetasuna) => { if (belaunaldia === app.belaunaldia) konexioaAldatu(egoera, xehetasuna); },
+  });
+}
+
+function konexioaAldatu(egoera, xehetasuna) {
+  app.konexioa = egoera;
+  app.konexioXehetasuna = xehetasuna;
+  // Konexioa galtzean gailuaren presentzia ez dakigu: berriz konektatzean, atxikitako «konektatuta» iritsi arte
+  // etengailuak itxita (bestela, une batez, egoera zaharrarekin agindu bat bidal liteke).
+  if (egoera !== "konektatuta") app.gailua = null;
+  if (egoera === "konektatuta" && !app.saioaGordeta) {
+    // Brokerrak onartu ondoren bakarrik gordetzen da: pasahitz txar bat ez da mugikorrean geratzen.
+    app.saioaGordeta = true;
+    try {
+      saioaGorde(app.saioa);
+    } catch (e) {
+      console.warn("saioa ez da gorde:", e.message); // nabigatzailearen modu pribatua: hurrengoan berriz sartu beharko da
+    }
+    panelaErakutsi();
+  } else if (egoera === "baimenik_ez") {
+    const erabiltzailea = app.saioa?.erabiltzailea ?? "";
+    saioaAhaztu();
+    irten();
+    sarreraErakutsi({ erabiltzailea, pasahitza: "Erabiltzailea edo pasahitza ez da zuzena." });
+    return;
+  } else if (!$("sarrera").hidden) {
+    // Oraindik sartu gabe: zer gertatzen den formularioaren azpian
+    $("sarrera-botoia").disabled = egoera === "konektatzen";
+    sarreraEgoera(egoera === "konektatzen" ? "Konektatzen…"
+      : egoera === "errorea" ? xehetasuna
+        : "Ezin da zerbitzarira konektatu. Berriz saiatzen…", egoera === "errorea");
+  }
+  marraztu();
+}
+
+function irten() {
+  app.belaunaldia++;
+  if (app.bezeroa) deskonektatu(app.bezeroa);
+  app.bezeroa = null;
+  app.konexioa = "deskonektatuta";
+}
+
+// ---------------------------------------------------------------------------
+// Mezuak (brokerretik)
+// ---------------------------------------------------------------------------
+
+function mezuaJaso(gaia, testua, atxikia) {
+  if (gaia === GAIA_EGOERA) {
+    const e = egoeraIrakurri(testua);
+    if (e.ok) {
+      app.egoera = e.datuak;
+      app.egoeraAtxikia = atxikia;
+      app.egoeraJasoa_ms = Date.now();
+      app.egoeraErrorea = "";
+      // Egoera berriak agintzen du: «ez du baieztatu» mezuak ez dira gehiago egiazkoak (agindua beranduago bete bada ere)
+      for (const [id, m] of app.mezuak) if (m.agortua) app.mezuak.delete(id);
+      zainakEguneratu();
+    } else {
+      app.egoeraErrorea = e.errorea;
+      console.warn("egoera ezin da irakurri:", e.errorea);
+    }
+  } else if (gaia === GAIA_KONEKTATUTA) {
+    app.gailua = testua === "1" || testua === "0" ? testua : null;
+  } else if (gaia === GAIA_ERREGISTROA) {
+    const e = erregistroaIrakurri(testua);
+    if (e.ok) app.erregistroa = e.datuak;
+    else console.warn("erregistroa ezin da irakurri:", e.errorea);
+  } else if (gaia === GAIA_ERANTZUNA) {
+    const e = erantzunaIrakurri(testua);
+    if (e.ok) erantzunaKudeatu(e.datuak);
+    else console.warn("erantzuna ezin da irakurri:", e.errorea);
+  }
+  marraztu();
+}
+
+// Gailuak agindu bat baztertu du. Erantzuna familiako mugikor guztiei iristen zaie: gurea ez bada, ez ikusi.
+function erantzunaKudeatu({ gaia, errorea }) {
+  if (typeof gaia !== "string" || !gaia.startsWith(AGINDU_AURREKARIA)) return;
+  const [releId, mota] = gaia.slice(AGINDU_AURREKARIA.length).split("/");
+  const ordutegia = mota === "ordutegia";
+  const zaina = app.zainak.find((z) => z.releId === releId && Boolean(z.ordutegia) === ordutegia);
+  if (!zaina) return;
+  app.zainak = app.zainak.filter((z) => z !== zaina);
+  const testua = ERANTZUN_TESTUAK[errorea] ?? `Gailuak agindua baztertu du (${errorea}).`;
+  if (ordutegia) app.editoreMezuak.set(releId, { mota: "errorea", testua });
+  else app.mezuak.set(releId, { mota: "errorea", testua });
+}
+
+function zainakEguneratu() {
+  const orain = Date.now();
+  // Agindua bidali ONDOREN jasotako egoerak bakarrik baieztatzen du; aurrekoarekin, agortu bakarrik egin daiteke.
+  // Bestela, lehendik zegoen ordutegi bera gordetzean «gordeta» agertuko litzateke gailuak ezer jaso gabe.
+  const egoera = app.egoera ?? { releak: [] };
+  const berriarekin = app.zainak.filter((z) => app.egoera && app.egoeraJasoa_ms >= z.bidalita_ms);
+  const a = zainDaudenakEguneratu(berriarekin, egoera, orain);
+  const b = zainDaudenakEguneratu(app.zainak.filter((z) => !berriarekin.includes(z)), { releak: [] }, orain);
+  const zainak = [...a.zainak, ...b.zainak];
+  const baieztatuak = [...a.baieztatuak, ...b.baieztatuak];
+  const agortuak = [...a.agortuak, ...b.agortuak];
+  app.zainak = zainak;
+  for (const z of baieztatuak) {
+    if (z.ordutegia) {
+      app.editoreMezuak.delete(z.releId);
+      const t = app.txartelak.get(z.releId);
+      if (t) { t.editorea.open = false; t.zirriborroa = null; }
+      app.mezuak.set(z.releId, { mota: "isila", testua: "Ordutegia gordeta.", iraungi_ms: orain + ARRAKASTA_MEZUA_MS });
+    } else {
+      app.mezuak.delete(z.releId);
+    }
+  }
+  for (const z of agortuak) {
+    const testua = "Gailuak ez du baieztatu. Begiratu linean dagoen eta saiatu berriro.";
+    if (z.ordutegia) app.editoreMezuak.set(z.releId, { mota: "errorea", testua });
+    else app.mezuak.set(z.releId, { mota: "errorea", testua, agortua: true });
+  }
+  for (const [id, m] of app.mezuak) if (m.iraungi_ms && m.iraungi_ms <= orain) app.mezuak.delete(id);
+}
+
+// ---------------------------------------------------------------------------
+// Aginduak (gailura)
+// ---------------------------------------------------------------------------
+
+const gailuaLinean = () => app.konexioa === "konektatuta" && app.gailua === "1";
+
+function bidalketaErrorea(err) {
+  return err?.message === "baimenik ez"
+    ? "Erabiltzaile honek ezin du agindurik bidali."
+    : "Ezin izan da bidali: konexiorik ez. Saiatu berriro.";
+}
+
+async function releAldatu(releId, piztu) {
+  // Marrazketak etengailua itxi aurretik (segundoro) egoera zahartu bada ere, ez da ezer bidaltzen
+  const freskoa = app.egoera && egoeraFreskoa(app.egoera, app.egoeraAtxikia, app.egoeraJasoa_ms, Date.now());
+  const erakutsi = freskoa ? releErakusteko(app.egoera, true, gailuaLinean(), releId) : "ezezaguna";
+  if (erakutsi === "ezezaguna" || app.egoera.ordua_s === null ||
+      app.zainak.some((z) => z.releId === releId && !z.ordutegia)) { marraztu(); return; }
+  const zaina = { releId, bidalita_ms: Date.now(), piztu };
+  let agindua;
+  try {
+    agindua = releAgindua(releId, piztu, zaina.bidalita_ms);
+  } catch (e) {
+    app.mezuak.set(releId, { mota: "errorea", testua: `Errele honen izena ez da zuzena (${e.message}).` });
+    marraztu();
+    return;
+  }
+  app.zainak.push(zaina);
+  app.mezuak.delete(releId);
+  marraztu();
+  try {
+    await argitaratu(app.bezeroa, agindua);
+  } catch (err) {
+    if (!app.zainak.includes(zaina)) return; // bitartean baieztatu edo agortu da
+    app.zainak = app.zainak.filter((z) => z !== zaina);
+    app.mezuak.set(releId, { mota: "errorea", testua: bidalketaErrorea(err) });
+    marraztu();
+  }
+}
+
+async function ordutegiaGorde(t) {
+  const tarteMax = Math.min(app.egoera?.tarte_max ?? AGINDU_TARTE_MAX, AGINDU_TARTE_MAX);
+  editoreErroreakGarbitu(t);
+  const zirriborroa = t.zirriborroa;
+  const balidazioa = ordutegiaBalidatu(zirriborroa, tarteMax);
+  if (!balidazioa.ok) { editoreErroreaErakutsi(t, balidazioa); return; }
+  if (app.egoera?.ordua_s === null) {
+    app.editoreMezuak.set(t.id, { mota: "errorea", testua: ERANTZUN_TESTUAK.ordurik_ez });
+    marraztu();
+    return;
+  }
+  if (!gailuaLinean()) {
+    app.editoreMezuak.set(t.id, { mota: "errorea", testua: "Gailua ez dago linean: ordutegia ez litzaioke iritsiko." });
+    marraztu();
+    return;
+  }
+  // Pizteko orduaren arabera ordenatuta bidaltzen da: gailuak ordena berean itzultzen du eta baieztapenak hala konparatzen du.
+  const ordutegia = {
+    gaituta: zirriborroa.gaituta,
+    tarteak: [...zirriborroa.tarteak].map((x) => ({ ...x })).sort((a, b) => a.piztu.localeCompare(b.piztu)),
+  };
+  const zaina = { releId: t.id, bidalita_ms: Date.now(), ordutegia };
+  const agindua = ordutegiAgindua(t.id, ordutegia, zaina.bidalita_ms);
+  if (agindua.ok === false) { editoreErroreaErakutsi(t, agindua); return; }
+  app.zainak = app.zainak.filter((z) => !(z.releId === t.id && z.ordutegia));
+  app.zainak.push(zaina);
+  app.editoreMezuak.delete(t.id);
+  marraztu();
+  try {
+    await argitaratu(app.bezeroa, agindua);
+  } catch (err) {
+    if (!app.zainak.includes(zaina)) return;
+    app.zainak = app.zainak.filter((z) => z !== zaina);
+    app.editoreMezuak.set(t.id, { mota: "errorea", testua: bidalketaErrorea(err) });
+    marraztu();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pantailak
+// ---------------------------------------------------------------------------
+
+function sarreraErakutsi({ erabiltzailea = "", pasahitza = "" } = {}) {
+  $("aplikazioa").hidden = true;
+  $("sarrera").hidden = false;
+  const erab = $("erabiltzailea");
+  if (erabiltzailea) erab.value = erabiltzailea;
+  $("pasahitza").value = "";
+  eremuErrorea("erabiltzailea", "");
+  eremuErrorea("pasahitza", pasahitza);
+  sarreraEgoera("");
+  $("sarrera-botoia").disabled = false;
+  (erab.value ? $("pasahitza") : erab).focus();
+}
+
+function panelaErakutsi() {
+  $("sarrera").hidden = true;
+  $("aplikazioa").hidden = false;
+  marraztu();
+}
+
+function eremuErrorea(eremua, testua) {
+  const input = $(eremua);
+  $(`${eremua}-errorea`).textContent = testua;
+  if (testua) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+}
+
+function sarreraEgoera(testua, errorea = false) {
+  const p = $("sarrera-egoera");
+  p.textContent = testua;
+  p.classList.toggle("errorea", errorea);
+}
+
+$("sarrera-formularioa").addEventListener("submit", (gertaera) => {
+  gertaera.preventDefault();
+  const saioa = { erabiltzailea: $("erabiltzailea").value.trim(), pasahitza: $("pasahitza").value };
+  eremuErrorea("erabiltzailea", "");
+  eremuErrorea("pasahitza", "");
+  const balidazioa = saioaBalidatu(saioa);
+  if (!balidazioa.ok) {
+    eremuErrorea(balidazioa.eremua, balidazioa.errorea);
+    $(balidazioa.eremua).focus();
+    return;
+  }
+  $("sarrera-botoia").disabled = true;
+  sarreraEgoera("Konektatzen…");
+  konexioaHasi(saioa);
+});
+
+$("irten").addEventListener("click", () => {
+  saioaAhaztu();
+  irten();
+  sarreraErakutsi();
+});
+
+// ---------------------------------------------------------------------------
+// Marrazketa. Aldatu dena bakarrik ukitzen da: fokua, irekitako editorea eta idazten ari dena ez dira galtzen.
+// ---------------------------------------------------------------------------
+
+function testua(el, t) {
+  if (el.textContent !== t) el.textContent = t;
+}
+
+function atributua(el, izena, balioa) {
+  if (balioa === null || balioa === false) { if (el.hasAttribute(izena)) el.removeAttribute(izena); }
+  else if (el.getAttribute(izena) !== String(balioa)) el.setAttribute(izena, balioa === true ? "" : balioa);
+}
+
+const ORDU_FORMATUA = new Intl.DateTimeFormat("eu", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const EGUN_FORMATUA = new Intl.DateTimeFormat("eu", { month: "short", day: "numeric" });
+
+const KONEXIO_TESTUAK = {
+  konektatzen: "Konektatzen…",
+  konektatuta: "Konektatuta",
+  deskonektatuta: "Konexiorik ez. Berriz saiatzen…",
+  baimenik_ez: "Baimenik ez",
+};
+
+function marraztu() {
+  if ($("aplikazioa").hidden) return;
+  const orain = Date.now();
+  const egoera = app.egoera;
+  const freskoa = egoera ? egoeraFreskoa(egoera, app.egoeraAtxikia, app.egoeraJasoa_ms, orain) : false;
+  const linean = gailuaLinean();
+
+  // Goiburua: aplikazioaren konexioa
+  atributua($("konexioa"), "data-egoera", app.konexioa);
+  testua($("konexioa-testua"), app.konexioa === "errorea"
+    ? `Errorea: ${app.konexioXehetasuna}` : KONEXIO_TESTUAK[app.konexioa] ?? app.konexioa);
+
+  // Zergatik ez dakigun erreleen egoera (lehen arrazoia bakarrik): luzea gailuaren atalean, laburra errele bakoitzean
+  const adina = egoerarenAdina_s(orain);
+  const duela = adina === null ? "noizkoak diren jakin gabe" : duelaTestua(adina);
+  const [ezDakigu, ezDakiguLaburra] = app.konexioa !== "konektatuta" ? ["Aplikazioa ez dago konektatuta.", "Aplikazioa konektatu gabe."]
+    : app.gailua === "0" ? ["Gailua lineaz kanpo dago: aginduak ez lirateke iritsiko.", "Gailua lineaz kanpo."]
+      : app.gailua === null || !egoera ? ["Gailuaren berririk ez oraindik.", "Gailuaren berririk ez."]
+        : !freskoa ? [`Gailuaren azken datuak ${duela} jaso dira.`, `Datu zaharrak (${duela}).`]
+          : ["", ""];
+
+  gailuaMarraztu(egoera, freskoa, ezDakigu, adina, orain);
+  releakMarraztu(egoera, freskoa, linean, ezDakiguLaburra, orain);
+  sentsoreakMarraztu(egoera, freskoa);
+  gertaerakMarraztu(egoera);
+}
+
+// Egoeraren adina segundotan: zuzenean iritsi bada, jaso zenetik; atxikia bada (konektatzean brokerrak gordeta
+// zuena), ESP32-ren ordutik; ordurik ere ez badu, null (ez dakigu). Atxikiak minutu bat izan dezake.
+function egoerarenAdina_s(orain) {
+  if (!app.egoera) return null;
+  if (!app.egoeraAtxikia) return Math.max(0, Math.round((orain - app.egoeraJasoa_ms) / 1000));
+  if (app.egoera.ordua_s !== null) return Math.max(0, Math.round(orain / 1000 - app.egoera.ordua_s));
+  return null;
+}
+
+function gailuaMarraztu(egoera, freskoa, ezDakigu, adina, orain) {
+  const konektatuta = app.konexioa === "konektatuta";
+  testua($("gailua-egoera"), !konektatuta || app.gailua === null ? "Ez dakigu" : app.gailua === "1" ? "Linean" : "Lineaz kanpo");
+  atributua($("gailua-egoera"), "data-ohartu", konektatuta && app.gailua === "0");
+
+  // Gailuaren ordua segundoro aurrera: azken balioa + jaso zenetik igarotakoa (gailuaren desfasea mantentzen du,
+  // P2 proban mugikorrarekin alderatzeko). Datuak zaharrak badira, ez da aurreratzen: azken balioa bere horretan.
+  const ordua = egoera?.ordua_s;
+  const gailuOrdua_ms = ordua == null ? null : ordua * 1000 + (freskoa ? Math.max(0, orain - app.egoeraJasoa_ms) : 0);
+  testua($("gailua-ordua"), !egoera ? "—" : gailuOrdua_ms === null ? "Ordurik ez" : ORDU_FORMATUA.format(gailuOrdua_ms));
+  atributua($("gailua-ordua"), "data-ohartu", Boolean(egoera) && ordua === null);
+
+  const ntp = egoera?.ntp_s;
+  testua($("gailua-ntp"), !egoera ? "—" : ntp === null ? "Ez oraindik"
+    : duelaTestua(Math.max(0, Math.round(Date.now() / 1000 - ntp))));
+  testua($("gailua-piztuta"), egoera ? iraupenaTestua(egoera.piztuta_s) : "—");
+  testua($("gailua-azkena"), !egoera ? ""
+    : adina === null ? "Azken datuak: noizkoak diren ez dakigu."
+      : `Azken datuak: ${adina < 60 ? `duela ${adina} s` : duelaTestua(adina)}.`);
+
+  const oharrak = [];
+  if (app.egoeraErrorea) oharrak.push("Gailuaren mezua ezin da irakurri: agian aplikazioa eguneratu behar da.");
+  if (ezDakigu && konektatuta && app.gailua !== null) oharrak.push(ezDakigu);
+  if (egoera && ordua === null) {
+    oharrak.push("Gailuak ez du ordurik: ordua lortu arte ez ditu ordutegiak betetzen ezta aginduak onartzen ere.");
+  }
+  const oharra = $("gailua-oharra");
+  testua(oharra, oharrak.join(" "));
+  oharra.hidden = oharrak.length === 0;
+  $("biltegi-oharra").hidden = !(egoera?.biltegi_errorea && freskoa);
+}
+
+function releakMarraztu(egoera, freskoa, linean, ezDakigu, orain) {
+  const edukiontzia = $("releak");
+  if (!egoera) {
+    if (app.txartelenGakoa !== "hutsik") {
+      app.txartelak.clear();
+      app.txartelenGakoa = "hutsik";
+      const p = document.createElement("p");
+      p.className = "oharra oharra--isila";
+      p.textContent = "Gailuaren datuen zain. Gailua linean badago, segundo gutxitan agertuko dira erreleak.";
+      edukiontzia.replaceChildren(p);
+    }
+    return;
+  }
+  const gakoa = egoera.releak.map((r) => r.id).join("\n");
+  if (gakoa !== app.txartelenGakoa) {
+    app.txartelak.clear();
+    edukiontzia.replaceChildren(...egoera.releak.map((r) => {
+      const t = txartelaSortu(r.id);
+      app.txartelak.set(r.id, t);
+      return t.erroa;
+    }));
+    app.txartelenGakoa = gakoa;
+  }
+  const tarteMax = Math.min(egoera.tarte_max, AGINDU_TARTE_MAX);
+  for (const rele of egoera.releak) {
+    txartelaMarraztu(app.txartelak.get(rele.id), rele, releErakusteko(egoera, freskoa, linean, rele.id),
+      linean && egoera.ordua_s !== null, ezDakigu || (egoera.ordua_s === null ? "Gailuak ez du ordurik." : ""), tarteMax, orain);
+  }
+}
+
+function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain) {
+  const zaina = app.zainak.find((z) => z.releId === rele.id && !z.ordutegia);
+  const mezua = app.mezuak.get(rele.id);
+
+  testua(t.izena, rele.izena);
+  atributua(t.erroa, "data-erakutsi", zaina ? "zain" : erakutsi);
+  testua(t.egoera, zaina ? (zaina.piztu ? "Pizten…" : "Itzaltzen…")
+    : erakutsi === "piztuta" ? "Piztuta" : erakutsi === "itzalita" ? "Itzalita" : "Ez dakigu");
+  const mezuTestua = zaina ? "Gailuaren baieztapenaren zain."
+    : mezua ? mezua.testua : erakutsi === "ezezaguna" || !linean ? ezDakigu : "";
+  testua(t.mezua, mezuTestua);
+  atributua(t.mezua, "data-mota", !zaina && mezua?.mota === "errorea" ? "errorea" : null);
+
+  const sakatuta = zaina ? zaina.piztu : erakutsi === "piztuta";
+  if (t.etengailua.checked !== sakatuta) t.etengailua.checked = sakatuta;
+  t.etengailua.disabled = Boolean(zaina) || !linean || erakutsi === "ezezaguna";
+  atributua(t.etengailuaLabel, "data-zain", Boolean(zaina));
+
+  // Erregela: gailuak baieztatutako ordutegia; editorea irekita badago, zirriborroa (aurrebista, «Gorde gabe»):
+  // aktibatu/desaktibatu edo ordu bat aldatzean berehala ikusten da berdea (beteko da) edo marratua (ez da beteko).
+  if (t.editorea.open && !t.zirriborroa) zirriborroaHasi(t, rele, tarteMax);
+  const zirriborroan = Boolean(t.editorea.open && t.zirriborroa);
+  const ordutegia = zirriborroan ? zirriborroaErakusteko(t.zirriborroa) : rele.ordutegia;
+  const gordeGabe = zirriborroan && zirriborroaAldatuta(t.zirriborroa, rele.ordutegia);
+  const gakoa = JSON.stringify([ordutegia, gordeGabe]);
+  if (gakoa !== t.ordutegiGakoa) {
+    t.ordutegiGakoa = gakoa;
+    t.tarteak.replaceChildren(...erregelaZatiak(ordutegia.tarteak).map(({ ezkerra, zabalera }) => {
+      const zatia = document.createElement("div");
+      zatia.className = "erregela__tartea";
+      zatia.style.left = `${ezkerra}%`;
+      zatia.style.width = `${zabalera}%`;
+      return zatia;
+    }));
+    atributua(t.erregela, "data-itzalita", !ordutegia.gaituta);
+    atributua(t.erregela, "data-hutsik", ordutegia.tarteak.length === 0);
+    atributua(t.erregela, "data-zirriborroa", gordeGabe);
+    testua(t.laburpena, (gordeGabe ? "Gorde gabe. " : "") + ordutegiLaburpena(ordutegia));
+  }
+  if (t.zirriborroa) {
+    testua(t.gaitutaTestua, t.zirriborroa.gaituta ? "Ordutegia gaituta" : "Ordutegia desgaituta: ez da beteko");
+    atributua(t.formularioa, "data-itzalita", !t.zirriborroa.gaituta);
+  }
+  const gaur = new Date(orain);
+  const oraingoa = ((gaur.getHours() * 60 + gaur.getMinutes()) / EGUN_MINUTUAK) * 100;
+  t.orain.style.left = `${oraingoa}%`;
+  atributua(t.orain, "data-ertza", oraingoa < 7 ? "ezkerra" : oraingoa > 93 ? "eskuina" : null);
+  testua(t.orainOrdua, ORDU_FORMATUA.format(gaur));
+
+  // Editorea
+  const ordutegiZaina = app.zainak.find((z) => z.releId === rele.id && z.ordutegia);
+  const editoreMezua = app.editoreMezuak.get(rele.id);
+  t.eremuak.disabled = Boolean(ordutegiZaina); // gordetzen ari den bitartean ezin da editatu (baieztapenak editorea ixten du)
+  testua(t.gorde, ordutegiZaina ? "Gordetzen…" : "Gorde ordutegia");
+  // Beste mugikor batek ordutegia aldatu du editorea irekita zegoela. Zirriborroa ukitu gabe badago, berriarekin
+  // eguneratzen da; ukituta badago, abisatu (azken gordetzeak agintzen du, PLAN.md).
+  if (t.zirriborroa && !ordutegiZaina && JSON.stringify(rele.ordutegia) !== t.oinarria &&
+      !zirriborroaAldatuta(t.zirriborroa, JSON.parse(t.oinarria))) {
+    zirriborroaHasi(t, rele, tarteMax);
+  }
+  const besteakAldatua = t.zirriborroa && !ordutegiZaina && JSON.stringify(rele.ordutegia) !== t.oinarria;
+  const editoreTestua = ordutegiZaina ? "Gailuaren baieztapenaren zain."
+    : editoreMezua?.testua
+      ?? (besteakAldatua ? "Ordutegia beste mugikor batetik aldatu da bitartean. «Utzi» berria ikusteko; «Gorde» zurea jartzeko." : "");
+  testua(t.editoreEgoera, editoreTestua);
+  atributua(t.editoreEgoera, "data-mota",
+    !ordutegiZaina && (editoreMezua?.mota === "errorea" || (!editoreMezua && besteakAldatua)) ? "errorea" : null);
+  t.tarteMax = tarteMax;
+}
+
+// ---------------------------------------------------------------------------
+// Erreleko txartela eta ordutegiaren editorea
+// ---------------------------------------------------------------------------
+
+function txartelaSortu(id) {
+  const erroa = $("rele-txantiloia").content.firstElementChild.cloneNode(true);
+  const bilatu = (klasea) => erroa.querySelector(klasea);
+  const t = {
+    id, erroa,
+    izena: bilatu(".rele__izena"),
+    egoera: bilatu(".rele__egoera"),
+    mezua: bilatu(".rele__mezua"),
+    etengailuaLabel: bilatu(".rele__goia .etengailua"),
+    etengailua: bilatu(".rele__etengailua"),
+    erregela: bilatu(".erregela"),
+    tarteak: bilatu(".erregela__tarteak"),
+    orain: bilatu(".erregela__orain"),
+    orainOrdua: bilatu(".erregela__orain-ordua"),
+    laburpena: bilatu(".erregela__laburpena"),
+    editorea: bilatu(".editorea"),
+    formularioa: bilatu(".editorea form"),
+    eremuak: bilatu(".editorea__eremuak"),
+    gaituta: bilatu(".editorea__gaituta"),
+    gaitutaTestua: bilatu(".aukera__testua"),
+    zerrenda: bilatu(".tarteak"),
+    gehitu: bilatu(".editorea__gehitu"),
+    errorea: bilatu(".editorea__errorea"),
+    gorde: bilatu(".editorea__gorde"),
+    utzi: bilatu(".editorea__utzi"),
+    editoreEgoera: bilatu(".editorea__egoera"),
+    ordutegiGakoa: null,
+    zirriborroa: null,
+    tarteMax: AGINDU_TARTE_MAX,
+  };
+  // id-ak gailutik datoz (a-z, 0-9, _); atributuetan bakarrik erabiltzen dira, inoiz ez HTML gisa
+  t.izena.id = `rele-${id}-izena`;
+  t.egoera.id = `rele-${id}-egoera`;
+  t.mezua.id = `rele-${id}-mezua`;
+  t.etengailua.setAttribute("aria-labelledby", t.izena.id);
+  t.etengailua.setAttribute("aria-describedby", `${t.egoera.id} ${t.mezua.id}`);
+  t.gaituta.setAttribute("aria-label", "Ordutegia gaituta");
+  t.errorea.id = `rele-${id}-editore-errorea`;
+
+  t.etengailua.addEventListener("change", () => releAldatu(id, t.etengailua.checked));
+
+  t.editorea.addEventListener("toggle", () => {
+    if (t.editorea.open) {
+      const rele = app.egoera?.releak.find((r) => r.id === id);
+      if (rele) zirriborroaHasi(t, rele, t.tarteMax);
+    } else {
+      t.zirriborroa = null;
+      app.editoreMezuak.delete(id);
+    }
+    marraztu();
+  });
+  t.gaituta.addEventListener("change", () => {
+    if (t.zirriborroa) t.zirriborroa.gaituta = t.gaituta.checked;
+    marraztu(); // erregela berehala: berdea ↔ marratua
+  });
+  t.gehitu.addEventListener("click", () => {
+    if (!t.zirriborroa || t.zirriborroa.tarteak.length >= t.tarteMax) return;
+    t.zirriborroa.tarteak.push({ piztu: "", itzali: "" });
+    editoreErroreakGarbitu(t);
+    tarteakMarraztu(t);
+    marraztu();
+    t.zerrenda.lastElementChild?.querySelector(".tartea__piztu")?.focus();
+  });
+  t.utzi.addEventListener("click", () => {
+    t.editorea.open = false; // toggle gertaerak zirriborroa ezabatzen du
+  });
+  t.formularioa.addEventListener("submit", (gertaera) => {
+    gertaera.preventDefault();
+    if (t.zirriborroa) ordutegiaGorde(t);
+  });
+  return t;
+}
+
+function zirriborroaHasi(t, rele, tarteMax) {
+  t.tarteMax = tarteMax;
+  t.oinarria = JSON.stringify(rele.ordutegia); // zirriborroa zertatik abiatu zen: beste baten aldaketa antzemateko
+  t.zirriborroa = { gaituta: rele.ordutegia.gaituta, tarteak: rele.ordutegia.tarteak.map((x) => ({ ...x })) };
+  if (t.zirriborroa.tarteak.length === 0) t.zirriborroa.gaituta = true; // hutsik: tarte bat gehitzean gaituta egotea espero da
+  t.gaituta.checked = t.zirriborroa.gaituta;
+  editoreErroreakGarbitu(t);
+  tarteakMarraztu(t);
+}
+
+function tarteakMarraztu(t) {
+  const zirriborroa = t.zirriborroa;
+  const errenkadak = zirriborroa.tarteak.map((tartea, i) => {
+    const li = $("tarte-txantiloia").content.firstElementChild.cloneNode(true);
+    const piztu = li.querySelector(".tartea__piztu");
+    const itzali = li.querySelector(".tartea__itzali");
+    const errorea = li.querySelector(".tartea__errorea");
+    const kendu = li.querySelector(".tartea__kendu");
+    errorea.id = `rele-${t.id}-tartea-${i}-errorea`;
+    piztu.value = tartea.piztu;
+    itzali.value = tartea.itzali;
+    piztu.setAttribute("aria-label", `${i + 1}. tartea: pizteko ordua`);
+    itzali.setAttribute("aria-label", `${i + 1}. tartea: itzaltzeko ordua`);
+    piztu.setAttribute("aria-describedby", errorea.id);
+    itzali.setAttribute("aria-describedby", errorea.id);
+    kendu.setAttribute("aria-label", `Kendu ${i + 1}. tartea`);
+    piztu.addEventListener("input", () => { tartea.piztu = piztu.value; marraztu(); });
+    itzali.addEventListener("input", () => { tartea.itzali = itzali.value; marraztu(); });
+    kendu.addEventListener("click", () => {
+      zirriborroa.tarteak.splice(i, 1);
+      editoreErroreakGarbitu(t);
+      tarteakMarraztu(t);
+      marraztu();
+      const hurrengoa = t.zerrenda.children[Math.min(i, zirriborroa.tarteak.length - 1)];
+      (hurrengoa?.querySelector(".tartea__kendu") ?? t.gehitu).focus();
+    });
+    return li;
+  });
+  if (errenkadak.length === 0) {
+    const li = document.createElement("li");
+    li.className = "tarteak__hutsik";
+    li.textContent = "Tarterik ez. Gehitu bat ordutegia erabiltzeko.";
+    errenkadak.push(li);
+  }
+  t.zerrenda.replaceChildren(...errenkadak);
+  const beteta = zirriborroa.tarteak.length >= t.tarteMax;
+  t.gehitu.disabled = beteta;
+  testua(t.gehitu, beteta ? `Gehienez ${t.tarteMax} tarte` : "Gehitu tartea");
+}
+
+function editoreErroreakGarbitu(t) {
+  testua(t.errorea, "");
+  for (const input of t.zerrenda.querySelectorAll("input")) input.removeAttribute("aria-invalid");
+  for (const p of t.zerrenda.querySelectorAll(".tartea__errorea")) testua(p, "");
+}
+
+function editoreErroreaErakutsi(t, balidazioa) {
+  const li = balidazioa.tartea >= 0 ? t.zerrenda.children[balidazioa.tartea] : null;
+  if (!li) {
+    testua(t.errorea, balidazioa.errorea);
+    t.gehitu.focus();
+    return;
+  }
+  const input = li.querySelector(balidazioa.eremua === "itzali" ? ".tartea__itzali" : ".tartea__piztu");
+  input.setAttribute("aria-invalid", "true");
+  testua(li.querySelector(".tartea__errorea"), balidazioa.errorea);
+  input.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Sentsoreak eta gertaerak
+// ---------------------------------------------------------------------------
+
+let sentsoreGakoa = "";
+function sentsoreakMarraztu(egoera, freskoa) {
+  const errenkadak = (egoera?.sentsoreak ?? []).map((s) => [
+    s.izena,
+    !freskoa ? "—" : s.balioa === null ? "Daturik ez" : `${zenbakiaTestua(s.balioa)} ${s.unitatea}`,
+  ]);
+  const gakoa = JSON.stringify(errenkadak);
+  if (gakoa === sentsoreGakoa) return;
+  sentsoreGakoa = gakoa;
+  $("sentsoreak").replaceChildren(...errenkadak.map(([izena, balioa]) => {
+    const li = document.createElement("li");
+    const i = document.createElement("span");
+    const b = document.createElement("span");
+    i.textContent = izena;
+    b.className = "balioa";
+    b.textContent = balioa;
+    li.append(i, b);
+    return li;
+  }));
+  if (errenkadak.length === 0) {
+    const li = document.createElement("li");
+    li.textContent = egoera ? "Sentsorerik ez." : "—";
+    $("sentsoreak").replaceChildren(li);
+  }
+}
+
+let gertaeraGakoa = "";
+function gertaerakMarraztu(egoera) {
+  const gertaerak = app.erregistroa?.gertaerak ?? [];
+  const gaurko = EGUN_FORMATUA.format(Date.now());
+  const gakoa = JSON.stringify([gertaerak, egoera?.releak.map((r) => r.izena), gaurko]);
+  if (gakoa === gertaeraGakoa) return;
+  gertaeraGakoa = gakoa;
+
+  const ol = $("gertaerak");
+  if (gertaerak.length === 0) {
+    const li = document.createElement("li");
+    li.className = "gertaerak__hutsik";
+    li.textContent = app.erregistroa ? "Gertaerarik ez." : "Gailuaren erregistroaren zain.";
+    ol.replaceChildren(li);
+    return;
+  }
+  // Berriena goian
+  ol.replaceChildren(...[...gertaerak].reverse().map((g) => {
+    const li = document.createElement("li");
+    li.className = "gertaera";
+    const noiz = document.createElement("span");
+    noiz.className = "gertaera__ordua";
+    if (g.ordua_s === null) {
+      // Ordua lortu aurreko gertaera: abiarazte-zenbakia eta abiaraztetik igarotakoa (PLAN.md)
+      noiz.append("Ordurik ez", document.createElement("br"), `#${g.abiaraztea} + ${iraupenaTestua(g.piztuta_s)}`);
+    } else {
+      const data = new Date(g.ordua_s * 1000);
+      const time = document.createElement("time");
+      time.dateTime = data.toISOString();
+      time.textContent = ORDU_FORMATUA.format(data);
+      noiz.append(time);
+      const eguna = EGUN_FORMATUA.format(data);
+      // Beste urte batekoa (eraztunak hilabeteak iraun ditzake): urtea ere bai
+      if (data.getFullYear() !== new Date().getFullYear()) noiz.append(document.createElement("br"), `${eguna}, ${data.getFullYear()}`);
+      else if (eguna !== gaurko) noiz.append(document.createElement("br"), eguna);
+    }
+    const zer = document.createElement("span");
+    zer.textContent = gertaeraTestua(g, egoera?.releak ?? []);
+    if (g.iraupena_s > 0) {
+      const iraupena = document.createElement("span");
+      iraupena.className = "gertaera__iraupena";
+      iraupena.textContent = ` (${iraupenaTestua(g.iraupena_s)})`;
+      zer.append(iraupena);
+    }
+    li.append(noiz, zer);
+    return li;
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Abiaraztea
+// ---------------------------------------------------------------------------
+
+// Segundoro: zain dauden aginduak agortu, «duela X» eguneratu eta «orain» marra mugitu.
+setInterval(() => {
+  zainakEguneratu();
+  marraztu();
+}, 1000);
+
+if ("serviceWorker" in navigator &&
+    (location.protocol === "https:" || new URLSearchParams(location.search).has("sw"))) {
+  navigator.serviceWorker.register("sw.js").catch((e) => console.warn("service worker:", e.message));
+}
+
+const gordetakoSaioa = saioaKargatu();
+if (gordetakoSaioa) {
+  panelaErakutsi();
+  konexioaHasi(gordetakoSaioa);
+  app.saioaGordeta = true;
+} else {
+  sarreraErakutsi();
+}

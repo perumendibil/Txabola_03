@@ -1,0 +1,10 @@
+{
+  "name": "txabola-probak",
+  "private": true,
+  "type": "module",
+  "description": "Probetarako broker lokala (aedes + ws). Ez da produkziorako.",
+  "devDependencies": {
+    "aedes": "2.1.0",
+    "ws": "8.23.3"
+  }
+}
