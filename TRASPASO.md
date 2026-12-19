@@ -8,9 +8,9 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 ## Siguiente paso exacto
 
-**Dónde estamos (2026-12-19, tarde):** pruebas en la placa terminadas y superadas (P1–P5 y las 5 del temporizador), con el energizador DESCONECTADO. Firmware de hoy grabado en la placa (`EraseFlash=none`). La app sigue sin publicar.
+**Dónde estamos (2026-12-19, tarde):** pruebas en la placa terminadas y superadas (P1–P5 y las 5 del temporizador), con el energizador DESCONECTADO. Firmware con los arreglos de seguridad grabado en la placa (`EraseFlash=none`). App publicada en GitHub Pages. Lo siguiente es la lista física antes de conectar el energizador (punto 3).
 
-1. **Revisión de seguridad** (`codigo-revisor`, 2026-12-19), hallazgos comprobados en el código y arreglados con el sí del usuario. Compilados y con pruebas en el PC; **falta grabarlos y probar el H2 en la placa** (apagar el pastor desde la app → llega «Pastorea itzalita»):
+1. **Revisión de seguridad** (`codigo-revisor`, 2026-12-19), hallazgos comprobados en el código y arreglados con el sí del usuario. Compilados, con pruebas en el PC, grabados en la placa (arranque #18) y H2 comprobado (16:19: apagar desde la app → «Pastorea itzalita»; encender → nada):
    - H1: sin hora, el ESP32 acepta «encender» sin temporizador (antes rechazaba todo y un temporizador de apagado cortado por un corte de luz sin red dejaba la valla apagada sin salida). La app solo deja el interruptor para encender en ese caso.
    - H2: aviso «Pastorea itzalita» cada vez que el relé se abre, por cualquier motivo; los avisos de estado viejos del mismo relé se borran de la cola (también al arrancar), para que sin red solo llegue el último.
    - H3: un temporizador se recorta a 24 h si el reloj se corrige hacia atrás.
