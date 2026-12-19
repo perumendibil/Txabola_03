@@ -21,7 +21,7 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 **Procesos:** el servidor de la app (`python -m http.server 8000`) y un monitor serie pueden quedar abiertos de esta sesión; si COM3 da «Acceso denegado», cerrar el monitor (o el del Arduino IDE).
 
-**Seguridad:** el energizador sigue desconectado del relé.
+**Energizador conectado y funcionando** (2026-12-19, tarde; dicho por el usuario). Relé del pastor cableado en **NA**: sin alimentación del ESP32 la valla queda APAGADA (comprobado por el usuario); en ese caso avisa healthchecks.io a los 30 min. Alternativa no elegida: NC con la lógica invertida en `konfigurazioa.h`.
 
 ## Qué funciona, y cómo se comprobó
 
@@ -76,7 +76,7 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 - **Probado en hardware real:** sí, el 2026-12-19, con el energizador desconectado (ver «Pruebas en la placa»).
 - **Relés:** PIN 2 (D2) «Pastor» y PIN 4 (D4) «OiloArgi», módulo de 8 relés con jumper High/Low por canal. Relé activo en alto: confirmado en la placa el 2026-12-19.
 - **GPIO2** es pin de arranque: en cada reinicio el pastor se apaga <1 s (visto en P1). Falta que el usuario confirme que el energizador lo tolera.
-- **Pruebas P1–P5 con el energizador desconectado.**
+- **Pruebas P1–P5 con el energizador desconectado; después, conectado y funcionando (2026-12-19). Contacto NA: sin alimentación del ESP32, valla apagada.**
 
 ## Decisiones, con su porqué
 
