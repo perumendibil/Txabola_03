@@ -10,12 +10,12 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 **Dónde estamos (2026-12-19, tarde):** pruebas en la placa terminadas y superadas (P1–P5 y las 5 del temporizador), con el energizador DESCONECTADO. Firmware de hoy grabado en la placa (`EraseFlash=none`). La app sigue sin publicar.
 
-1. **Decisiones del usuario sobre la revisión de seguridad** (`codigo-revisor`, 2026-12-19; hallazgos comprobados en el código):
-   - H1: tras un corte de luz con un temporizador de apagado activo y SIN hora (sin red/NTP), el pastor queda apagado indefinidamente y toda orden se rechaza (`ordurik_ez`, `mezuak.cpp:513`; `Txabola_03.ino:532`). Propuesta: aceptar sin hora una orden «encender» sin duración.
-   - H2: el pastor se apaga sin aviso por orden, horario o temporizador que acaba apagado; solo avisa «berriz piztuta». Propuesta: aviso «Pastorea itzalita» en `pinak_berdindu`.
-   - H3 (aplicar): si el reloj se corrige hacia atrás, un temporizador puede durar más de 24 h; recortar `amaiera_s` a `orain + TENPORIZADORE_MAX_S`.
-   - Descartados: el apagado <1 s en cada reinicio (ya conocido); una orden QoS 1 repetida reinicia el plazo (solo unos segundos).
-2. **Publicar la app:** el usuario eligió una organización de GitHub aparte (otra web suya, `bldc-drive`, ya usa `perumendibil.github.io` y compartiría el `localStorage` con la contraseña). Él crea la organización; después: repositorio público, `git push`, Pages desde `docs/`, instalar en el iPhone desde Safari («Añadir a pantalla de inicio»).
+1. **Revisión de seguridad** (`codigo-revisor`, 2026-12-19), hallazgos comprobados en el código y arreglados con el sí del usuario. Compilados y con pruebas en el PC; **falta grabarlos y probar el H2 en la placa** (apagar el pastor desde la app → llega «Pastorea itzalita»):
+   - H1: sin hora, el ESP32 acepta «encender» sin temporizador (antes rechazaba todo y un temporizador de apagado cortado por un corte de luz sin red dejaba la valla apagada sin salida). La app solo deja el interruptor para encender en ese caso.
+   - H2: aviso «Pastorea itzalita» cada vez que el relé se abre, por cualquier motivo; los avisos de estado viejos del mismo relé se borran de la cola (también al arrancar), para que sin red solo llegue el último.
+   - H3: un temporizador se recorta a 24 h si el reloj se corrige hacia atrás.
+   - Descartados (revisión y Codex): el apagado <1 s en cada reinicio (conocido); una orden QoS 1 repetida reinicia el plazo unos segundos; una orden «encender» retenida podría encender sin hora (es la decisión H1; la app no publica retenido); un aviso que falla 3 veces se descarta (como todos; ntfy caído bloquearía la cola).
+2. **App publicada** en `perumendibil/Txabola_03` (público), GitHub Pages desde `docs/`: `https://perumendibil.github.io/Txabola_03/`. Comparte origen con `bldc-drive` (otra web del usuario): sin scripts de terceros hoy (comprobado el 2026-12-19); si alguna vez los lleva, mover la app a otra dirección. Instalar en el iPhone desde Safari («Añadir a pantalla de inicio»).
 3. **Antes de conectar el energizador:** la lista de comprobación física de la revisión de seguridad (contacto NA/NC, qué pasa sin alimentación, tolerancia del energizador a cortes de <1 s, parada manual accesible, cableado de 230 V) y una primera prueba con alguien delante.
 4. `codigo-arquitecto` nuevo para revisar que todo encaja (pendiente desde la fase 1).
 

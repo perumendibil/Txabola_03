@@ -164,17 +164,22 @@ static void abisua_gehitu(const char* formatua, ...) {
 // Tenporizadorearen aurre-abisua: «<izena> HH:MMan berriz piztuko da (tenporizadorea)». Amaierako ordua dakar, ez «5 min
 // barru»: tenporizadorea 5 min baino laburragoa bada, abisua berehala ateratzen da eta «5 min» gezurra litzateke.
 #define AURRE_ABISU_AMAIERA " berriz piztuko da (tenporizadorea)"
+// Egoera-abisuak (abisatu_berriz_piztean duten erreleak): «<izena> itzalita» (pinak_berdindu, segurtasun-berrikuspena H2)
+// eta «<izena> berriz piztuta: …» (tenporizadorearen amaiera). Berri batek zaharrak kentzen ditu: sarerik gabe pilatuz gero,
+// mugikorrak ezin du azkena ez den egoera bat jaso azkena balitz bezala.
+#define ITZALITA_AMAIERA " itzalita"
+#define BERRIZ_PIZTUTA_AMAIERA " berriz piztuta: tenporizadorea amaitu da"
 
-// Errele baten aurre-abisu guztiak kentzen ditu ilaratik (bidali gabeak). Lehena bazen, bere saiakerak ere bai.
-// Ordua testuan dagoenez, izenaz eta amaieraz bilatzen da: tenporizadore zahar baten abisua ere kentzen du.
-static void aurre_abisuak_kendu(const char* izena) {
+// Errele baten «<izena> …<amaiera>» abisu guztiak kentzen ditu ilaratik (bidali gabeak). Lehena bazen, bere saiakerak ere bai.
+// Aurre-abisuan ordua testuan dagoenez, izenaz eta amaieraz bilatzen da: tenporizadore zahar baten abisua ere kentzen du.
+static void rele_abisuak_kendu(const char* izena, const char* amaiera) {
     const size_t izen_luzera = strlen(izena);
-    const size_t amaiera_luzera = strlen(AURRE_ABISU_AMAIERA);
+    const size_t amaiera_luzera = strlen(amaiera);
     for (uint8_t j = 0; j < abisu_kopurua;) {
         const char* t = abisu_ilara[j];
         const size_t n = strlen(t);
-        const bool berea = n > izen_luzera + amaiera_luzera && strncmp(t, izena, izen_luzera) == 0 && t[izen_luzera] == ' ' &&
-                           strcmp(t + n - amaiera_luzera, AURRE_ABISU_AMAIERA) == 0;
+        const bool berea = n >= izen_luzera + amaiera_luzera && strncmp(t, izena, izen_luzera) == 0 && t[izen_luzera] == ' ' &&
+                           strcmp(t + n - amaiera_luzera, amaiera) == 0;
         if (!berea) { j++; continue; }
         memmove(abisu_ilara[j], abisu_ilara[j + 1], sizeof(abisu_ilara[0]) * (abisu_kopurua - j - 1));
         abisu_kopurua--;
@@ -434,6 +439,10 @@ void setup() {
         if (!rele_ezarri(i, gordea[i].piztuta, millis())) {
             Serial.printf("[ino] %s errelea ezin izan da jarri; bukleak berriz saiatuko da.\n", RELEAK[i].id);
         }
+        // Berrabiarazte aurreko egoera-abisu bat RTC ilaran zaharkituta gera daiteke (pinak_berdindu-ren garbiketa ez da hemendik pasatzen)
+        if (RELEAK[i].abisatu_berriz_piztean) {
+            rele_abisuak_kendu(RELEAK[i].izena, gordea[i].piztuta ? ITZALITA_AMAIERA : BERRIZ_PIZTUTA_AMAIERA);
+        }
     }
 
     // 6. Abiarazte-gertaera eta abisua; erregistroa gorde
@@ -547,6 +556,11 @@ static void ordutegiak_ebaluatu(int64_t orain_s) {
         // «Berriz piztuta» abisua: tenporizadoreak itzalita zeukan, eta amaitu ondoren ordutegiak/aurreko egoerak piztuta uzten du.
         bool berriz_piztu_abisua = false;
         if (g.tenporizadorea.aktiboa) {
+            // Ordua atzera zuzendu bada (NTP), amaiera 24 h baino urrunago gera daiteke: mugatu (segurtasun-berrikuspena H3)
+            if (g.tenporizadorea.amaiera_s - orain_s > static_cast<int64_t>(TENPORIZADORE_MAX_S)) {
+                g.tenporizadorea.amaiera_s = orain_s + TENPORIZADORE_MAX_S;
+                rele_gorde(i);
+            }
             const bool ondoren = tenporizadorea_ondoren(g.tenporizadorea, g.ordutegia, KOKAPENA);
             const bool tenporizadorea_itzalita = !g.tenporizadorea.piztuta;   // amaitzean desaktibatzen da, baina eremua ez da aldatzen
             const TenporizadoreEkintza e =
@@ -582,8 +596,9 @@ static void ordutegiak_ebaluatu(int64_t orain_s) {
         // Ordutegiaren ondorengo egoera behin-betikoa da hemen: piztuta badago, abisua.
         if (berriz_piztu_abisua && g.piztuta) {
             // Aurre-abisua oraindik bidali gabe badago (internetik gabe), zaharkituta dago: ez bidali «berriz piztuta»-ren ondoren.
-            aurre_abisuak_kendu(RELEAK[i].izena);
-            abisua_gehitu_lehentasunez("%s berriz piztuta: tenporizadorea amaitu da", RELEAK[i].izena);
+            rele_abisuak_kendu(RELEAK[i].izena, AURRE_ABISU_AMAIERA);
+            rele_abisuak_kendu(RELEAK[i].izena, BERRIZ_PIZTUTA_AMAIERA);
+            abisua_gehitu_lehentasunez("%s" BERRIZ_PIZTUTA_AMAIERA, RELEAK[i].izena);
         }
     }
 }
@@ -599,6 +614,14 @@ static void pinak_berdindu() {
         if (rele_ezarri(i, gordea[i].piztuta, orain_ms)) {
             egoera_aldatuta = true;
             rele_saiakera_egina[i] = false;
+            if (RELEAK[i].abisatu_berriz_piztean) {
+                // Edozein bidetatik itzaltzean abisua (H2). Pizten bada, bidali gabeko «itzalita» zaharkituta dago.
+                rele_abisuak_kendu(RELEAK[i].izena, ITZALITA_AMAIERA);
+                if (!gordea[i].piztuta) {
+                    rele_abisuak_kendu(RELEAK[i].izena, BERRIZ_PIZTUTA_AMAIERA);
+                    abisua_gehitu_lehentasunez("%s" ITZALITA_AMAIERA, RELEAK[i].izena);
+                }
+            }
             Serial.printf("[ino] %s errelea %s (pina %u)\n", RELEAK[i].id, gordea[i].piztuta ? "PIZTUTA" : "ITZALITA",
                           static_cast<unsigned>(RELEAK[i].pina));
         }

@@ -112,10 +112,15 @@ export function aginduaIrakurri(gaia, edukia, orain_s, releak = RELEAK) {
     ordutegia.tarteak.push(tartea);
   }
 
-  // 5. Agindu zaharra. Ordurik gabe ezin da jakin: baztertu (firmwareak bezala, 2026-12-18)
-  if (orain_s === null) return gaizki("ordurik_ez");
-  const aldea_s = mugikorOrdua - BigInt(orain_s);
-  if (aldea_s > BigInt(AGINDU_ZAHARTZE_MAX_S) || aldea_s < -BigInt(AGINDU_ZAHARTZE_MAX_S)) return gaizki("zaharregia");
+  // 5. Agindu zaharra. Ordurik gabe ezin da jakin: baztertu (firmwareak bezala, 2026-12-18), iraupenik gabeko «piztu» izan
+  //    ezik (H1, 2026-12-19: korronte gabeko hesia ez da inoiz seguruagoa)
+  const piztuHutsa = mota === "egoera" && ordutegia.gaituta && iraupena_s === 0;
+  if (orain_s === null) {
+    if (!piztuHutsa) return gaizki("ordurik_ez");
+  } else {
+    const aldea_s = mugikorOrdua - BigInt(orain_s);
+    if (aldea_s > BigInt(AGINDU_ZAHARTZE_MAX_S) || aldea_s < -BigInt(AGINDU_ZAHARTZE_MAX_S)) return gaizki("zaharregia");
+  }
 
   // 6. Ordutegia (25:00, 07:00-07:00, solapatuak, 5 tarte, /0000000, argi orduak barrutitik kanpo...: ordutegiaBalidatu-k firmwareko arau berberak)
   if (mota === "ordutegia" && !ordutegiaBalidatu(ordutegia, AGINDU_TARTE_MAX).ok) return gaizki("ordutegi_okerra");

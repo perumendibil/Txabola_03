@@ -509,10 +509,16 @@ AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luze
         tarte_kopurua++;   // AGINDU_MAX_BYTE-k mugatzen du: uint8_t ez da gainezka egiten
     }
 
-    // 5. Agindu zaharra (mugikorraren ordua ESP32-renetik urrun). Ordurik gabe ezin da jakin: baztertu.
-    if (orain_s < 0) { return AginduErrorea::ORDURIK_EZ; }
-    const int64_t aldea_s = mugikor_ordua_s - orain_s;
-    if (aldea_s > AGINDU_ZAHARTZE_MAX_S || aldea_s < -AGINDU_ZAHARTZE_MAX_S) { return AginduErrorea::ZAHARREGIA; }
+    // 5. Agindu zaharra (mugikorraren ordua ESP32-renetik urrun). Ordurik gabe ezin da jakin: baztertu, iraupenik gabeko
+    //    «piztu» izan ezik. Hori beti onartzen da: korronte gabeko hesia ez da inoiz seguruagoa, eta bestela argia joan
+    //    eta NTP gabe itzaltzeko tenporizadore batek pastorea itzalita utz lezake mugarik gabe (segurtasun-berrikuspena H1).
+    const bool piztu_hutsa = mota == AginduMota::EGOERA && ordutegia.gaituta && iraupena_s == 0;
+    if (orain_s < 0) {
+        if (!piztu_hutsa) { return AginduErrorea::ORDURIK_EZ; }
+    } else {
+        const int64_t aldea_s = mugikor_ordua_s - orain_s;
+        if (aldea_s > AGINDU_ZAHARTZE_MAX_S || aldea_s < -AGINDU_ZAHARTZE_MAX_S) { return AginduErrorea::ZAHARREGIA; }
+    }
 
     // 6. Ordutegia
     if (mota == AginduMota::ORDUTEGIA) {

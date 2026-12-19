@@ -340,7 +340,7 @@ static void aginduak_probak() {
     }
     // 99999999999999999999 gainezka egiten du; int64 maximoa (19 digitu) ondo sartzen da
     // ORDURIK_EZ = formatua ondo irakurri da (5. urratsera iritsi da) baina ordurik gabe baztertzen da
-    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 9223372036854775807", -1, &a) == AginduErrorea::ORDURIK_EZ);
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "0 9223372036854775807", -1, &a) == AginduErrorea::ORDURIK_EZ);
     EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 9223372036854775808", -1, &a) == AginduErrorea::EDUKI_OKERRA);
 
     // Ordutegi okerra → ORDUTEGI_OKERRA
@@ -359,8 +359,13 @@ static void aginduak_probak() {
     EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797499880", ORAIN_S, &a) == AginduErrorea::ONDO);         // -120 s
     EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500120", ORAIN_S, &a) == AginduErrorea::ONDO);         // +120 s
     EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500121", ORAIN_S, &a) == AginduErrorea::ZAHARREGIA);   // +121 s
-    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 5", -1, &a) == AginduErrorea::ORDURIK_EZ);                 // ordurik ez: baztertu
-    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500000", -1, &a) == AginduErrorea::ORDURIK_EZ);        // orduko agindua ere bai
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "0 5", -1, &a) == AginduErrorea::ORDURIK_EZ);                 // ordurik ez: itzali baztertu
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "0 1797500000", -1, &a) == AginduErrorea::ORDURIK_EZ);        // orduko agindua ere bai
+    // Salbuespena (segurtasun-berrikuspena H1): ordurik gabe, iraupenik gabeko «piztu» onartzen da, edozein ordurekin
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 5", -1, &a) == AginduErrorea::ONDO && a.piztu && a.iraupena_s == 0);
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500000", -1, &a) == AginduErrorea::ONDO);
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797500000 600", -1, &a) == AginduErrorea::ORDURIK_EZ);   // tenporizadoreak ordua behar du
+    EGIAZTATU(irakurri(GAIA_PASTOR_EGOERA, "1 1797400000", ORAIN_S, &a) == AginduErrorea::ZAHARREGIA);   // orduarekin, zaharra baztertu
     EGIAZTATU(irakurri(GAIA_PASTOR_ORDUTEGIA, "1 1797500000 07:00-09:00", -1, &a) == AginduErrorea::ORDURIK_EZ);
     {
         // erantzuna: «ordurik_ez» kodea

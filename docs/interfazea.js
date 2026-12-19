@@ -207,7 +207,9 @@ async function releAldatu(releId, piztu, iraupena_s = 0) {
   // Marrazketak etengailua itxi aurretik (segundoro) egoera zahartu bada ere, ez da ezer bidaltzen
   const freskoa = app.egoera && egoeraFreskoa(app.egoera, app.egoeraAtxikia, app.egoeraJasoa_ms, Date.now());
   const erakutsi = freskoa ? releErakusteko(app.egoera, true, gailuaLinean(), releId) : "ezezaguna";
-  if (erakutsi === "ezezaguna" || app.egoera.ordua_s === null ||
+  // Ordurik gabe gailuak «piztu» bakarrik onartzen du, tenporizadorerik gabe (firmwarea, H1)
+  const ordurikGabeBaztertua = app.egoera.ordua_s === null && !(piztu && iraupena_s === 0);
+  if (erakutsi === "ezezaguna" || ordurikGabeBaztertua ||
       app.zainak.some((z) => z.releId === releId && !z.ordutegia)) { marraztu(); return; }
   const lehengoa = app.egoera?.releak.find((r) => r.id === releId)?.tenporizadorea?.amaiera_s ?? null;
   const zaina = { releId, bidalita_ms: Date.now(), piztu, ...(iraupena_s > 0 ? { iraupena_s, aurreko_amaiera_s: lehengoa } : {}) };
@@ -419,7 +421,7 @@ function gailuaMarraztu(egoera, freskoa, ezDakigu, adina, orain) {
   if (app.egoeraErrorea) oharrak.push("Gailuaren mezua ezin da irakurri: agian aplikazioa eguneratu behar da.");
   if (ezDakigu && konektatuta && app.gailua !== null) oharrak.push(ezDakigu);
   if (egoera && ordua === null) {
-    oharrak.push("Gailuak ez du ordurik: ordua lortu arte ez ditu ordutegiak betetzen ezta aginduak onartzen ere.");
+    oharrak.push("Gailuak ez du ordurik: ordua lortu arte ez ditu ordutegiak betetzen, eta piztea bakarrik onartzen du.");
   }
   const oharra = $("gailua-oharra");
   testua(oharra, oharrak.join(" "));
@@ -453,11 +455,13 @@ function releakMarraztu(egoera, freskoa, linean, ezDakigu, orain) {
   const tarteMax = Math.min(egoera.tarte_max, AGINDU_TARTE_MAX);
   for (const rele of egoera.releak) {
     txartelaMarraztu(app.txartelak.get(rele.id), rele, releErakusteko(egoera, freskoa, linean, rele.id),
-      linean && egoera.ordua_s !== null, ezDakigu || (egoera.ordua_s === null ? "Gailuak ez du ordurik." : ""), tarteMax, orain);
+      linean && egoera.ordua_s !== null, ezDakigu || (egoera.ordua_s === null ? "Gailuak ez du ordurik: piztu bakarrik daiteke." : ""),
+      tarteMax, orain, linean && egoera.ordua_s === null);
   }
 }
 
-function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain) {
+// piztuBakarrik: gailua linean baina ordurik gabe; etengailua itzalita dagoenean bakarrik ireki daiteke (pizteko)
+function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain, piztuBakarrik = false) {
   const zaina = app.zainak.find((z) => z.releId === rele.id && !z.ordutegia);
   const mezua = app.mezuak.get(rele.id);
 
@@ -472,7 +476,7 @@ function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain) 
 
   const sakatuta = zaina ? zaina.piztu : erakutsi === "piztuta";
   if (t.etengailua.checked !== sakatuta) t.etengailua.checked = sakatuta;
-  t.etengailua.disabled = Boolean(zaina) || !linean || erakutsi === "ezezaguna";
+  t.etengailua.disabled = Boolean(zaina) || erakutsi === "ezezaguna" || !(linean || (piztuBakarrik && erakutsi === "itzalita"));
   atributua(t.etengailuaLabel, "data-zain", Boolean(zaina));
 
   // Erregela: gailuak baieztatutako ordutegia; editorea irekita badago, zirriborroa (aurrebista, «Gorde gabe»):

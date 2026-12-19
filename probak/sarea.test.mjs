@@ -457,7 +457,7 @@ test("irakurlea: formatu okerrak → eduki_okerra", () => {
     "1 1797500000 07:00-09:00,18:00-19:00", "1 1797500000 07:00-09:00 18:00"];
   for (const e of ordutegiOkerrak) assert.equal(errorea(PASTOR_O, e, null), "eduki_okerra", JSON.stringify(e));
   // int64-ren muga: 19 digituko maximoa sartzen da, hurrengoa ez
-  assert.equal(errorea(PASTOR_E, "1 9223372036854775807", null), "ordurik_ez"); // formatua ondo; ordurik gabe baztertua
+  assert.equal(errorea(PASTOR_E, "0 9223372036854775807", null), "ordurik_ez"); // formatua ondo; ordurik gabe baztertua
   assert.equal(errorea(PASTOR_E, "1 9223372036854775808", null), "eduki_okerra");
 });
 
@@ -469,13 +469,16 @@ test("irakurlea: ordutegi okerrak → ordutegi_okerra", () => {
   assert.equal(errorea(PASTOR_O, "1 5 01:00-02:00 03:00-04:00 05:00-06:00 07:00-08:00 09:00-10:00", 5), "ordutegi_okerra"); // 5 tarte
 });
 
-test("irakurlea: agindu zaharra ±120 s onartzen da, ±121 s ez; ordurik gabe baztertzen da", () => {
+test("irakurlea: agindu zaharra ±120 s onartzen da, ±121 s ez; ordurik gabe baztertzen da, iraupenik gabeko «piztu» izan ezik", () => {
   assert.equal(errorea(PASTOR_E, "1 1797499879"), "zaharregia"); // -121
   assert.equal(errorea(PASTOR_E, "1 1797499880"), "ONDO"); // -120
   assert.equal(errorea(PASTOR_E, "1 1797500120"), "ONDO"); // +120
   assert.equal(errorea(PASTOR_E, "1 1797500121"), "zaharregia"); // +121
-  assert.equal(errorea(PASTOR_E, "1 5", null), "ordurik_ez");
-  assert.equal(errorea(PASTOR_E, "1 1797500000", null), "ordurik_ez");
+  assert.equal(errorea(PASTOR_E, "0 5", null), "ordurik_ez");
+  assert.equal(errorea(PASTOR_E, "0 1797500000", null), "ordurik_ez");
+  assert.equal(errorea(PASTOR_E, "1 5", null), "ONDO"); // H1: piztu beti
+  assert.equal(errorea(PASTOR_E, "1 1797500000", null), "ONDO");
+  assert.equal(errorea(PASTOR_E, "1 1797500000 600", null), "ordurik_ez"); // tenporizadoreak ordua behar du
   assert.equal(errorea(PASTOR_O, "1 1797500000 07:00-09:00", null), "ordurik_ez");
 });
 

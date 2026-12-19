@@ -82,7 +82,7 @@ struct Agindua {
 // «7:00» (bi digitu ez), egunak 6 edo 8 zifra edo 0/1 ez den zifra, A + tarteak → EDUKI_OKERRA;
 // «24:00», «07:00-07:00», solapatuak, 5 tarte, «/0000000», argi orduak 01:00..20:00 kanpo → ORDUTEGI_OKERRA.
 // orain_s < 0 (ordurik ez) → ORDURIK_EZ: bestela, abiarazi ondoren NTP iritsi arte, egun batzuetako agindu
-// atxiki edo errepikatu batek pastorea itzal lezake.
+// atxiki edo errepikatu batek pastorea itzal lezake. Salbuespena: iraupenik gabeko «piztu» beti onartzen da (H1, 2026-12-19).
 AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luzera_byte,
                                const ReleDeskribapena* releak, uint8_t kopurua, int64_t orain_s, Agindua* irteera);
 

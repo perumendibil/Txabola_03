@@ -151,7 +151,9 @@ AginduErrorea agindua_irakurri(const char* gaia, const char* edukia, size_t luze
     ordutegia_baliozkoa → ORDUTEGI_OKERRA.
     ZAHARREGIA si la hora del móvil difiere más de AGINDU_ZAHARTZE_MAX_S = 120 s de orain_s.
     ORDURIK_EZ si orain_s = -1 (sin hora no se sabe si la orden es vieja; decisión del usuario del 2026-12-18:
-    tras un reinicio sin NTP, una orden vieja retenida o repetida podría apagar el pastor).
+    tras un reinicio sin NTP, una orden vieja retenida o repetida podría apagar el pastor). Excepción (2026-12-19,
+    revisión de seguridad H1, aprobada por el usuario): sin hora se acepta «encender» sin temporizador, para poder
+    reactivar la valla si un temporizador de apagado quedó a medias tras un corte de luz sin red.
 
 RELE_GORDEA_BERTSIOA = 1
 struct ReleGordea { uint8_t bertsioa; bool piztuta; Ordutegia ordutegia; int64_t azken_aldaketa_s; }   // unos 32 bytes
