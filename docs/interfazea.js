@@ -11,7 +11,7 @@ import {
 import { BROKER_URL, konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu } from "./sarea.mjs";
 import {
   EGUN_MINUTUAK, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
-  leihoZatiak, gaurkoLeihoak, txabolakoOrdua, TXABOLA_ZONA, tenporizadoreTestua, EGUN_LABURDURAK, EGUN_IZENAK,
+  leihoZatiak, tenporizadoreTartea, gaurkoLeihoak, txabolakoOrdua, TXABOLA_ZONA, tenporizadoreTestua, EGUN_LABURDURAK, EGUN_IZENAK,
   iraupenaTestua, duelaTestua, zenbakiaTestua,
   gertaeraTestua, ERANTZUN_TESTUAK,
 } from "./aurkezpena.mjs";
@@ -236,7 +236,16 @@ async function ordutegiaGorde(t) {
   const tarteMax = Math.min(app.egoera?.tarte_max ?? AGINDU_TARTE_MAX, AGINDU_TARTE_MAX);
   editoreErroreakGarbitu(t);
   const zirriborroa = t.zirriborroa;
-  const balidazioa = ordutegiaBalidatu(zirriborroa, tarteMax);
+  // Pizteko orduaren arabera ordenatuta bidaltzen da: gailuak ordena berean itzultzen du eta baieztapenak hala konparatzen du.
+  const ordutegia = zirriborroa.mota === "argia"
+    ? { gaituta: zirriborroa.gaituta, mota: "argia", tarteak: [], argi_orduak: zirriborroa.argi_orduak }
+    : {
+      gaituta: zirriborroa.gaituta, mota: "franjak",
+      tarteak: [...zirriborroa.tarteak].map((x) => ({ ...x })).sort((a, b) => a.piztu.localeCompare(b.piztu)),
+    };
+  // Argi orduetan bidaliko dena balidatzen da: zirriborroak franjak gordetzen ditu (Franjak-era itzultzeko), baina ez dira
+  // bidaltzen. Franjetan zirriborroa bera, ordenatu gabe: errorearen indizea editoreko lerroarena da.
+  const balidazioa = ordutegiaBalidatu(zirriborroa.mota === "argia" ? ordutegia : zirriborroa, tarteMax);
   if (!balidazioa.ok) { editoreErroreaErakutsi(t, balidazioa); return; }
   if (app.egoera?.ordua_s === null) {
     app.editoreMezuak.set(t.id, { mota: "errorea", testua: ERANTZUN_TESTUAK.ordurik_ez });
@@ -248,13 +257,6 @@ async function ordutegiaGorde(t) {
     marraztu();
     return;
   }
-  // Pizteko orduaren arabera ordenatuta bidaltzen da: gailuak ordena berean itzultzen du eta baieztapenak hala konparatzen du.
-  const ordutegia = zirriborroa.mota === "argia"
-    ? { gaituta: zirriborroa.gaituta, mota: "argia", tarteak: [], argi_orduak: zirriborroa.argi_orduak }
-    : {
-      gaituta: zirriborroa.gaituta, mota: "franjak",
-      tarteak: [...zirriborroa.tarteak].map((x) => ({ ...x })).sort((a, b) => a.piztu.localeCompare(b.piztu)),
-    };
   const zaina = { releId: t.id, bidalita_ms: Date.now(), ordutegia };
   const agindua = ordutegiAgindua(t.id, ordutegia, zaina.bidalita_ms);
   if (agindua.ok === false) { editoreErroreaErakutsi(t, agindua); return; }
@@ -484,12 +486,16 @@ function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain) 
   const argiaGordeGabe = ordutegia.mota === "argia" && gordeGabe;
   const leihoak = ordutegia.mota === "argia" ? (argiaGordeGabe ? [] : (rele.gaur ?? []))
     : gaurkoLeihoak(ordutegia.tarteak, txabolakoOrdua(orain).eguna);
-  const gakoa = JSON.stringify([ordutegia, gordeGabe, leihoak, rele.gaur]);
+  // Tenporizadorea gaurko minututan (oraintik amaierara): erregelak ordutegiaren gainean erakusten du
+  const tenp = rele.tenporizadorea ?? null;
+  const tenpTartea = tenporizadoreTartea(tenp, orain);
+  const gakoa = JSON.stringify([ordutegia, gordeGabe, leihoak, rele.gaur, tenpTartea]);
   if (gakoa !== t.ordutegiGakoa) {
     t.ordutegiGakoa = gakoa;
-    t.tarteak.replaceChildren(...leihoZatiak(leihoak).map(({ ezkerra, zabalera }) => {
+    t.tarteak.replaceChildren(...leihoZatiak(leihoak, { tenp: tenpTartea, gaituta: ordutegia.gaituta }).map(({ ezkerra, zabalera, mota }) => {
       const zatia = document.createElement("div");
       zatia.className = "erregela__tartea";
+      zatia.dataset.mota = mota;
       zatia.style.left = `${ezkerra}%`;
       zatia.style.width = `${zabalera}%`;
       return zatia;
@@ -499,12 +505,10 @@ function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain) 
     atributua(t.erregela, "data-zirriborroa", gordeGabe);
     testua(t.laburpena, (gordeGabe ? "Gorde gabe. " : "") + ordutegiLaburpena(ordutegia, argiaGordeGabe ? null : (rele.gaur ?? [])));
   }
-  // Tenporizadorea: esaldia eta erregelako tartea (oraintik amaierara, gaur barruan)
-  const tenp = rele.tenporizadorea ?? null;
+  // Tenporizadorea: esaldia eta erregelaren behealdeko marra (oraintik amaierara, gaur barruan)
   testua(t.tenporizadorea, tenporizadoreTestua(tenp));
   if (tenp) {
-    const hasi = txabolakoOrdua(orain).minutuak;
-    const amaitu = Math.min(EGUN_MINUTUAK, hasi + (tenp.amaiera_s * 1000 - orain) / 60000);
+    const { hasi, amaitu } = tenpTartea ?? { hasi: 0, amaitu: 0 };   // null: amaiera iritsi da, gailua oraindik ez
     t.tenpZatia.hidden = amaitu <= hasi;
     // Legenda: tarte estua izan daiteke (30 min = erregelaren % 2): zer den eta noiz arte, hitzez
     testua(t.tenpLegenda, `Tenporizadorea: ${ORDU_FORMATUA.format(orain)}–${ORDU_FORMATUA.format(tenp.amaiera_s * 1000)}`);

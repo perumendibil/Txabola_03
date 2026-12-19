@@ -1,55 +1,27 @@
 # Traspaso · Txabola_03
 
-**Última actualización:** 2026-12-18 · Claude
+**Última actualización:** 2026-12-19 · Claude
 
 ## Dónde estamos
 
 Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigurazioa.h`, `src/sekretuak_adibidea.h`, `.gitignore` y los ejemplos del contrato en `probak/datuak/`. El plan tiene una sección nueva, «Añadido al cerrar el paso 1», aprobada por el usuario. Paso 2 terminado (2026-12-17): `src/logika/` (ordutegia, mezuak, zaintza) y `docs/logika.mjs`, escritos por dos `codigo-escritor`, probados y revisados por Codex. Paso 3 terminado (2026-12-17): `src/plaka/releak`, `biltegia` y `sarea`, escritos por tres `codigo-escritor`, compilados juntos y revisados por Codex. Pasos 4 y 5 terminados (2026-12-18): `Txabola_03.ino` (el firmware compila entero) y `docs/sarea.mjs` con el ESP32 de mentira y un broker MQTT local para probar sin EMQX; revisados por Codex. Fase 5 (2026-12-18): interfaz de la app hecha con `web-premium` (dos rondas de `web-revisor`: 3,7 y 3,9 sobre 5, sin vetos; la versión final, con 5 retoques más, no está puntuada) y revisada por Codex; `codigo-revisor` en modo «seguridad» revisó el firmware y el usuario aprobó sus tres arreglos, ya aplicados (2026-12-18). El usuario pidió el 2026-12-17 no limitarse por el coste. `C:\Workspace\ESP32\Txabola_02` (la versión con RemoteXY) queda intacta, solo como referencia: **tiene contraseñas escritas en el código y no se copia nada de ella al repositorio**.
 
-## Siguiente paso exacto (para la conversación del 2026-12-19)
+## Siguiente paso exacto
 
-**Dónde estamos:** el firmware y la app de las fases 1 y 2 están hechos, probados en el PC y en git (`main`). EMQX ya está creado y comprobado desde el PC, y `src/sekretuak.h` está relleno (fuera de git). **Mañana toca el paso 2: grabar la placa y las pruebas en ella.** El usuario lo hace por la mañana.
+**Dónde estamos (2026-12-19, tarde):** pruebas en la placa terminadas y superadas (P1–P5 y las 5 del temporizador), con el energizador DESCONECTADO. Firmware de hoy grabado en la placa (`EraseFlash=none`). La app sigue sin publicar.
 
-**Seguridad: en todas las pruebas, el energizador DESCONECTADO del relé** (en su lugar, una lámpara o nada).
+1. **Decisiones del usuario sobre la revisión de seguridad** (`codigo-revisor`, 2026-12-19; hallazgos comprobados en el código):
+   - H1: tras un corte de luz con un temporizador de apagado activo y SIN hora (sin red/NTP), el pastor queda apagado indefinidamente y toda orden se rechaza (`ordurik_ez`, `mezuak.cpp:513`; `Txabola_03.ino:532`). Propuesta: aceptar sin hora una orden «encender» sin duración.
+   - H2: el pastor se apaga sin aviso por orden, horario o temporizador que acaba apagado; solo avisa «berriz piztuta». Propuesta: aviso «Pastorea itzalita» en `pinak_berdindu`.
+   - H3 (aplicar): si el reloj se corrige hacia atrás, un temporizador puede durar más de 24 h; recortar `amaiera_s` a `orain + TENPORIZADORE_MAX_S`.
+   - Descartados: el apagado <1 s en cada reinicio (ya conocido); una orden QoS 1 repetida reinicia el plazo (solo unos segundos).
+2. **Publicar la app:** el usuario eligió una organización de GitHub aparte (otra web suya, `bldc-drive`, ya usa `perumendibil.github.io` y compartiría el `localStorage` con la contraseña). Él crea la organización; después: repositorio público, `git push`, Pages desde `docs/`, instalar en el iPhone desde Safari («Añadir a pantalla de inicio»).
+3. **Antes de conectar el energizador:** la lista de comprobación física de la revisión de seguridad (contacto NA/NC, qué pasa sin alimentación, tolerancia del energizador a cortes de <1 s, parada manual accesible, cableado de 230 V) y una primera prueba con alguien delante.
+4. `codigo-arquitecto` nuevo para revisar que todo encaja (pendiente desde la fase 1).
 
-1. **Grabar** (el ESP32 por USB):
-   - Ver el puerto con `arduino-cli board list` (p. ej. `COM3`).
-   - **Primera vez, para P1** (memoria vacía, primer arranque):
-     ```
-     "C:\Users\VICTUS\AppData\Local\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe" --config-file "C:\Users\VICTUS\.arduinoIDE\arduino-cli.yaml" compile --upload -p COM3 --fqbn esp32:esp32:esp32 --board-options EraseFlash=all,DebugLevel=none "C:\Workspace\ESP32\Txabola_03"
-     ```
-   - Después, para grabar sin borrar, igual pero con `EraseFlash=none`.
-   - Puerto serie: `arduino-cli monitor -p COM3 -c baudrate=115200`. Lo abre Claude y lee la salida.
-2. **P1:** primer arranque con la NVS vacía.
-   - Por el serie: `NVS HUTSIK` en los dos relés; el pastor queda encendido y la luz apagada (lámpara o clic).
-   - Avisos en el móvil (ntfy): «Txabola abiarazi da: … Pastorea: piztuta» y «… egoera lehenetsian».
-   - Después, pulsar EN: ¿hace clic el relé del pastor (GPIO2)? Si lo hace, decide el usuario.
-   - Mirar también por el serie que `esp_task_wdt_reconfigure` va bien (que no salga «watchdog-a ezin da»).
-3. **P2:** la hora local del serie, comparada con la del móvil; `azken NTP`. Al poner el modo horas de luz, por el serie sale `eguzkia_kalkulatu: N us`: apuntarlo.
-4. **P3:** cambiar los dos relés desde la app (sin publicar aún: servir `docs/` con `python -m http.server 8000 --bind 127.0.0.1` y abrir `http://127.0.0.1:8000/docs/index.html`, que ya usa EMQX real; usuario `txabola-familia`). Desenchufar 10 s → vuelven como estaban.
-5. **P4:** apagar el router: el horario se cumple; a los 30 min se reinicia y la hora sigue valiendo. Además, a los 30 min llega el aviso de healthchecks.io.
-6. **P5:** una orden con hora de hace 5 min → rechazada en `erantzuna`. Hay que mandarla a mano; Claude prepara un script con `docs/sarea.mjs` como `scratchpad/emqx_proba.mjs`.
-7. Luego, las 5 pruebas del temporizador (más abajo).
-8. Solo después, y con el estado guardado que se quiera, se conecta el energizador.
+**Procesos:** el servidor de la app (`python -m http.server 8000`) y un monitor serie pueden quedar abiertos de esta sesión; si COM3 da «Acceso denegado», cerrar el monitor (o el del Arduino IDE).
 
-**Después de las pruebas:**
-- un `codigo-arquitecto` nuevo para revisar que todo encaja;
-- publicar en GitHub (repositorio público, `docs/` en Pages). El `git push` lo autoriza el usuario.
-- Datos para la app: usuario `txabola-familia`; la contraseña la tiene el usuario.
-
-**No hay procesos encendidos** (broker local y servidor web parados el 2026-12-18).
-
-## Siguiente paso
-
-1. **Aprobado por el usuario (2026-12-18), por diseñar:** aviso de «la txabola lleva X min sin señal» con un servicio de latido (healthchecks.io → ntfy), horario por días de la semana, luz del gallinero según el amanecer y el anochecer, y temporizador. Diseño en `PLAN-fase2.md`, con las respuestas del usuario y la revisión previa (2026-12-18); falta su aprobación y después el plan de trabajo.
-2. README: cómo compilar y grabar, `src/sekretuak.h`, «Core Debug Level: None» (con Debug, `HTTPClient` imprime la URL con el tema de ntfy), **para trabajar en la valla, desconectar el energizador a mano**, subir `BERTSIOA` de `docs/sw.js` en cada publicación, versiones de MQTT.js y de las fuentes, cómo probar con el broker local.
-3. `git init` (con `.claude/` en `.gitignore`), `codigo-arquitecto` nuevo para revisar que los módulos encajan, y pruebas P1–P5.
-4. El usuario: crear la cuenta de EMQX Serverless (dirección, puerto WSS, los dos usuarios y sus permisos; si deja, prohibir publicar retenido en `txabola/agindua/#`), rellenar `src/sekretuak.h` y poner la URL en `BROKER_URL` de `docs/sarea.mjs`. Revisar los textos en euskera de la app (los escribió Claude).
-
-**Ideas para el futuro (anotadas por el usuario el 2026-12-18):**
-- Sensor de tensión de la valla: hoy «Piztuta» = el ESP32 cerró el relé, no que la valla pique. Hace falta un detector aislado de los pulsos de alta tensión (hardware, sin estudiar).
-- Reloj DS3231 (unos 3 €): los horarios siguen tras un corte de luz aunque no haya internet.
-- Sin decidir: actualización por wifi (OTA) y confirmar antes de apagar el pastor. Descartadas por ahora: usuarios separados y gráficas de historial.
+**Seguridad:** el energizador sigue desconectado del relé.
 
 ## Qué funciona, y cómo se comprobó
 
@@ -77,16 +49,33 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 4. Pastor encendido; `0 T 600`; a los 10 s, desenchufar y volver a enchufar → sigue apagado, sin un temporizador nuevo; al pasar el final, un solo «amaitu da» y encendido. El aviso de arranque dice «Pastorea: itzalita».
 5. Sin wifi, `0 T 360` → al volver el wifi llega solo «berriz piztuta» (el «5 min antes» se ha quitado).
 
+## Pruebas en la placa (2026-12-19, energizador desconectado; serie leído por Claude)
+
+| Prueba | Resultado |
+|---|---|
+| Cableado | Los dos relés se movían juntos: mala tierra en los conectores dupont. Arreglado por el usuario con los cables pelados. Relé activo en ALTO, confirmado |
+| P1 arranque con NVS vacía | ✅ pastor encendido, luz apagada, avisos de ntfy. EN: el pastor se apaga <1 s y vuelve. Watchdog sin error |
+| P2 hora | ✅ igual que el PC al segundo. `eguzkia_kalkulatu`: 1870 y 1794 us |
+| P3 estado tras EN y tras quitar el USB | ✅ |
+| P4 repetidor apagado 35 min | ✅ horario cumplido sin red (luz apagada a las 14:30); reinicio `konexiorik_ez` a los 30 min exactos con la hora conservada sin NTP; healthchecks DOWN 14:30 y UP 14:38, en el móvil (ntfy) y por correo |
+| P5 orden de hace 5 min | ✅ `zaharregia` vía EMQX real (`scratchpad/emqx_proba.mjs`, no está en el repositorio) |
+| Temporizador 1–5 | ✅ tiempos exactos al segundo; un temporizador nuevo sustituye al anterior; tras un corte sigue su final; sin wifi, al volver llega solo «berriz piztuta» |
+| Encontrado y arreglado | La cola de avisos se perdía en el reinicio de 30 min (ahora en RTC); «argia» → «argindarra»; aviso previo con la hora de fin («Pastorea 15:12an berriz piztuko da»); texto engañoso de `WiFi.begin`; la app no guardaba «argi orduak» si el borrador tenía franjas; la regla de 24 h ahora enseña el temporizador (rayado = apagado dentro de una franja, gris = horario desactivado) y calcula bien el día del cambio de hora (Codex) |
+| Notificaciones del iPhone | El usuario las veía solo dentro de ntfy; luego llegaron como notificación (ajustes de iOS) |
+
 ## Qué no funciona o no se ha probado
 
 - La conexión de la cuadra: el ESP32 antes se colgaba del PLC con wifi (TL-WPA4220) enchufado en la cuadra y a veces se caía. El usuario va a probar a poner el repetidor en la ventana de la casa que da a la cuadra; hay un cambio de rasante entre medias. Sin resolver.
-- EMQX: la cuenta no está creada. Puertos, certificado raíz y permisos por usuario, sin confirmar.
+- EMQX: funciona desde la placa (TLS con el paquete de raíces del núcleo) y desde la app. Sin comprobar: que el usuario de familia no pueda publicar retenido en `txabola/agindua/#`.
+- Sin probar con el energizador real ni en el móvil con la app instalada (falta publicarla).
+- La regla de 24 h pinta la parte ya pasada de una franja según el horario, no según lo que pasó (decidido dejarlo: la regla es para lo que va a pasar).
+- `web-premium`: el retoque de la regla se comprobó con capturas de Playwright (escritorio y móvil), no con `verificar.js` (la app necesita sesión).
 
 ## Hardware y seguridad
 
-- **Probado en hardware real:** no.
-- **Relés:** PIN 2 «Pastor» (energizador de la valla) y PIN 4 «OiloArgi» (luz del gallinero). Relé activo en alto: deducido de `Txabola_02`, sin confirmar con el montaje.
-- **GPIO2** es pin de arranque: en la prueba P1 se mira si el relé del pastor hace clic al reiniciar. Si lo hace, el usuario decide si cambia el cable de pin.
+- **Probado en hardware real:** sí, el 2026-12-19, con el energizador desconectado (ver «Pruebas en la placa»).
+- **Relés:** PIN 2 (D2) «Pastor» y PIN 4 (D4) «OiloArgi», módulo de 8 relés con jumper High/Low por canal. Relé activo en alto: confirmado en la placa el 2026-12-19.
+- **GPIO2** es pin de arranque: en cada reinicio el pastor se apaga <1 s (visto en P1). Falta que el usuario confirme que el energizador lo tolera.
 - **Pruebas P1–P5 con el energizador desconectado.**
 
 ## Decisiones, con su porqué

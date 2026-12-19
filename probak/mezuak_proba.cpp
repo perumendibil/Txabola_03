@@ -618,7 +618,7 @@ static void kodeak_probak() {
     EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::TENPORIZADOREA_HASI), "tenporizadorea_hasi") == 0);
     EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::TENPORIZADOREA_AMAITU), "tenporizadorea_amaitu") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(0), "ezezaguna") == 0);
-    EGIAZTATU(strcmp(abiarazte_motiboa_testua(1), "argia") == 0);
+    EGIAZTATU(strcmp(abiarazte_motiboa_testua(1), "argindarra") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(2), "softwarea") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(3), "panikoa") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(4), "watchdog") == 0);

@@ -261,7 +261,7 @@ const char* gertaera_mota_testua(GertaeraMota mota) {
 const char* abiarazte_motiboa_testua(int16_t xehetasuna) {
     switch (static_cast<AbiarazteMotiboa>(xehetasuna)) {
         case AbiarazteMotiboa::EZEZAGUNA: return "ezezaguna";
-        case AbiarazteMotiboa::ARGIA: return "argia";
+        case AbiarazteMotiboa::ARGIA: return "argindarra";   // ez «argia»: oilategiko argiarekin nahas daiteke
         case AbiarazteMotiboa::SOFTWAREA: return "softwarea";
         case AbiarazteMotiboa::PANIKOA: return "panikoa";
         case AbiarazteMotiboa::WATCHDOG: return "watchdog";

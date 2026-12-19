@@ -33,13 +33,28 @@ export const tarteTestua = (t) => `${t.piztu}–${t.itzali}`;
 /**
  * Gaurko leihoak (firmwareko `gaur` edo `gaurkoLeihoak`) erregelako zatietara. Gaur hasi eta gauerdia zeharkatzen
  * duena 24:00-an mozten da: biharko zatia ez da gaurkoa (atzokoaren buztana bere leiho propioa da, {00:00, itzali}).
+ * Erregelak benetan gertatuko dena erakusten du, tenporizadorea ordutegiaren gainetik:
+ *   tenp: { hasi, amaitu } gaurko minututan eta piztuta, edo null; gaituta: ordutegia gaituta dagoen.
+ * → [{ ezkerra, zabalera, mota }], mota: 'ordutegia' (gaituta: berdea; desgaituta: grisa),
+ *   'itzalita' (tenporizadoreak itzaltzen duen leiho zatia: marratua), 'piztuta' (tenporizadoreak pizten du: berdea).
  */
-export function leihoZatiak(leihoak) {
-  return leihoak.map((l) => {
+export function leihoZatiak(leihoak, { tenp = null, gaituta = true } = {}) {
+  const zatiak = [];
+  const gehitu = (a, b, mota) => {
+    if (b > a) zatiak.push({ ezkerra: (a / EGUN_MINUTUAK) * 100, zabalera: ((b - a) / EGUN_MINUTUAK) * 100, mota });
+  };
+  // Desgaitutako leihoa ez da piztuko: itzaltzeko tenporizadoreak ez du ezer aldatzen, grisean geratzen da
+  const moztu = tenp && (tenp.piztuta || gaituta);
+  for (const l of leihoak) {
     const a = minutuak(l.piztu);
     const b = minutuak(l.itzali) > a ? minutuak(l.itzali) : EGUN_MINUTUAK;
-    return { ezkerra: (a / EGUN_MINUTUAK) * 100, zabalera: ((b - a) / EGUN_MINUTUAK) * 100 };
-  });
+    if (!moztu) { gehitu(a, b, "ordutegia"); continue; }
+    gehitu(a, Math.min(b, tenp.hasi), "ordutegia");
+    if (!tenp.piztuta) gehitu(Math.max(a, tenp.hasi), Math.min(b, tenp.amaitu), "itzalita");
+    gehitu(Math.max(a, tenp.amaitu), b, "ordutegia");
+  }
+  if (tenp?.piztuta) gehitu(tenp.hasi, tenp.amaitu, "piztuta");
+  return zatiak;
 }
 
 // Asteko egunen laburdurak euskaraz, astelehenetik igandera (firmwareko bitak bezala), eta izen osoak (aria-label, title)
@@ -69,6 +84,19 @@ const EGUN_INGELESEZ = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export function txabolakoOrdua(ms) {
   const z = Object.fromEntries(ZATIAK.formatToParts(ms).map((p) => [p.type, p.value]));
   return { eguna: EGUN_INGELESEZ.indexOf(z.weekday), minutuak: Number(z.hour) * 60 + Number(z.minute) };
+}
+
+/**
+ * Tenporizadorea gaurko erregelan, minututan: { hasi (orain), amaitu, piztuta }, edo null (ez dago edo amaiera iritsi da).
+ * Amaiera bere ordu lokaletik, ez minutuak gehituz: ordu-aldaketako egunean ordu bat okertuko litzateke (Codex).
+ * Gaur amaitzen ez bada, 24:00 arte.
+ */
+export function tenporizadoreTartea(tenp, orain_ms) {
+  if (!tenp || tenp.amaiera_s * 1000 <= orain_ms) return null;
+  const orain = txabolakoOrdua(orain_ms);
+  const amaiera = txabolakoOrdua(tenp.amaiera_s * 1000);
+  const gaur = amaiera.eguna === orain.eguna && tenp.amaiera_s * 1000 - orain_ms < 24 * 3600 * 1000;
+  return { hasi: orain.minutuak, amaitu: gaur ? amaiera.minutuak : EGUN_MINUTUAK, piztuta: tenp.piztuta };
 }
 
 /** Tenporizadore aktiboaren esaldia txartelerako: «Itzalita 18:30 arte; gero piztuko da.» */

@@ -2,7 +2,7 @@
 // Fitxategi guztiak bertsio bakoitzeko cache batean gordetzen dira, denak batera: horrela ez da inoiz bertsio
 // zaharreko modulu bat berriarekin nahasten. KONTUZ: docs/-n zerbait aldatu eta argitaratzen den bakoitzean,
 // BERTSIOA igo; bestela mugikorrek bertsio zaharra erabiltzen jarraituko dute (README).
-const BERTSIOA = "txabola-2";   // 2. fasea: kontratua v2 (egunak, argi orduak, tenporizadorea)
+const BERTSIOA = "txabola-4";   // erregelak tenporizadorea ordutegiaren gainean erakusten du
 
 const FITXATEGIAK = [
   "./",

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  erregelaZatiak, leihoZatiak, egunakTestua, tenporizadoreTestua, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
+  erregelaZatiak, leihoZatiak, tenporizadoreTartea, egunakTestua, tenporizadoreTestua, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
   gaurkoLeihoak, astekoEguna, txabolakoOrdua, TXABOLA_ORDUA, iraupenaTestua, duelaTestua, zenbakiaTestua, gertaeraTestua, ABIARAZTE_MOTIBOAK,
 } from "../docs/aurkezpena.mjs";
 import { erregistroaIrakurri } from "../docs/logika.mjs";
@@ -54,6 +54,48 @@ test("gaurko leihoen zatiak: gaur hasi eta gauerdia zeharkatzen duena 24:00-an m
   hurbil(z[0].ezkerra, 0); hurbil(z[0].zabalera, (120 / 1440) * 100);
   hurbil(z[1].ezkerra, (1320 / 1440) * 100); hurbil(z[1].zabalera, (120 / 1440) * 100);
   assert.deepEqual(leihoZatiak([]), []);
+});
+
+test("tenporizadorea erregelan: amaiera ordu lokaletik (ordu-aldaketa), biharko amaiera 24:00-an, amaituta null", () => {
+  // 2026-03-29 01:55 CET; amaiera 03:10 CEST (benetan 15 min). Minutuak gehituta 02:10 aterako litzateke (Codex)
+  assert.deepEqual(tenporizadoreTartea({ amaiera_s: 1774746600, piztuta: false }, 1774745700000), { hasi: 115, amaitu: 190, piztuta: false });
+  // Urriko 2026-10-25 02:55 CEST (00:55 UTC); amaiera 02:10 CET (01:10 UTC), benetan 15 min geroago
+  assert.deepEqual(tenporizadoreTartea({ amaiera_s: 1792890600, piztuta: true }, 1792889700000), { hasi: 175, amaitu: 130, piztuta: true });
+  // Egun arrunta: 2026-12-19 23:00 CET, amaiera bihar 01:00 → 24:00 arte
+  assert.deepEqual(tenporizadoreTartea({ amaiera_s: 1797724800, piztuta: true }, 1797717600000), { hasi: 1380, amaitu: 1440, piztuta: true });
+  assert.equal(tenporizadoreTartea({ amaiera_s: 1797710400, piztuta: true }, 1797710400000), null);
+  assert.equal(tenporizadoreTartea(null, 1797710400000), null);
+});
+
+test("erregela + tenporizadorea: benetan gertatuko dena", () => {
+  const pc = (min) => (min / 1440) * 100;
+  // Zatiak minututan, irakurtzeko errazago: [hasi, amaitu, mota]
+  const min = (z) => z.map((x) => [Math.round((x.ezkerra / 100) * 1440), Math.round(((x.ezkerra + x.zabalera) / 100) * 1440), x.mota]);
+  const franja = [{ piztu: "13:45", itzali: "14:30" }];
+  // Itzaltzeko tenporizadorea franjaren erdian: 13:44-13:53 → 13:45-13:53 marratua, gero berdea
+  assert.deepEqual(min(leihoZatiak(franja, { tenp: { hasi: 824, amaitu: 833, piztuta: false } })),
+    [[825, 833, "itzalita"], [833, 870, "ordutegia"]]);
+  // Franja osoa estaltzen du → dena marratua
+  assert.deepEqual(min(leihoZatiak(franja, { tenp: { hasi: 800, amaitu: 900, piztuta: false } })), [[825, 870, "itzalita"]]);
+  // Franjatik kanpo (itzalita zegoen) → ez da ezer marrazten tenporizadorearentzat
+  assert.deepEqual(min(leihoZatiak(franja, { tenp: { hasi: 600, amaitu: 700, piztuta: false } })), [[825, 870, "ordutegia"]]);
+  // Pizteko tenporizadorea franjatik kanpo → berdea; franjaren zati bat estaltzen badu, bat egiten dute (bikoiztu gabe)
+  assert.deepEqual(min(leihoZatiak(franja, { tenp: { hasi: 600, amaitu: 700, piztuta: true } })),
+    [[825, 870, "ordutegia"], [600, 700, "piztuta"]]);
+  assert.deepEqual(min(leihoZatiak(franja, { tenp: { hasi: 860, amaitu: 900, piztuta: true } })),
+    [[825, 860, "ordutegia"], [860, 900, "piztuta"]]);
+  // Ordutegia desgaituta: itzaltzeko tenporizadoreak ez du aldatzen (grisa); pizteko tenporizadoreak bai (berdea)
+  assert.deepEqual(min(leihoZatiak(franja, { gaituta: false, tenp: { hasi: 824, amaitu: 833, piztuta: false } })),
+    [[825, 870, "ordutegia"]]);
+  assert.deepEqual(min(leihoZatiak(franja, { gaituta: false, tenp: { hasi: 824, amaitu: 833, piztuta: true } })),
+    [[833, 870, "ordutegia"], [824, 833, "piztuta"]]);
+  // Bi franja eta tenporizadore bat biak ukitzen: bakoitza bere aldetik mozten da
+  assert.deepEqual(min(leihoZatiak([{ piztu: "07:00", itzali: "09:00" }, { piztu: "10:00", itzali: "12:00" }],
+    { tenp: { hasi: 480, amaitu: 660, piztuta: false } })),
+    [[420, 480, "ordutegia"], [480, 540, "itzalita"], [600, 660, "itzalita"], [660, 720, "ordutegia"]]);
+  // Tenporizadorerik gabe: lehengo zatiak, «ordutegia» motarekin
+  const z = leihoZatiak(franja);
+  hurbil(z[0].ezkerra, pc(825)); hurbil(z[0].zabalera, pc(45)); assert.equal(z[0].mota, "ordutegia");
 });
 
 test("egunen testua: egunero, tarte jarraituak eta bakanak", () => {

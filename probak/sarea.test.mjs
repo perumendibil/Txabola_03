@@ -84,8 +84,9 @@ test("erabiltzaile ezezaguna ere 'baimenik_ez'", async () => {
 });
 
 test("BROKER_URL oraindik BETETZEKO bada: 'errorea' testu argiarekin, konexiorik gabe", async () => {
-  assert.match(BROKER_URL, /BETETZEKO/);
-  const k = bezeroaSortu(BROKER_URL);
+  // BROKER_URL benetakoa da 2026-12-18tik; adibide-helbidearekin probatzen da (ez du sarera irteten)
+  assert.doesNotMatch(BROKER_URL, /BETETZEKO/);
+  const k = bezeroaSortu("wss://BETETZEKO.emqxsl.com:8084/mqtt");
   await itxaron(() => k.azkena() === "errorea", 1000, "ez da 'errorea' iritsi");
   assert.match(k.xehetasunak.at(-1), /BROKER_URL/);
   await assert.rejects(argitaratu(k.bezeroa, { gaia: "txabola/agindua/pastor/egoera", edukia: "1 1" }), { message: "konexiorik ez" });

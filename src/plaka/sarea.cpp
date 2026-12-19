@@ -177,7 +177,8 @@ static void wifi_hasi() {
     // begin() ez da blokeatzen: esp_wifi_connect() deitu eta bueltatzen da (STA.cpp:426-432).
     // Emaitza GOT_IP gertaeraren bidez ikusten da.
     if (WiFi.begin(WIFI_SSID, WIFI_PASAHITZA) == WL_CONNECT_FAILED) {
-        Serial.println("Wifia: WiFi.begin huts egin du (STA ez dago martxan edo SSID/pasahitza luzeegia). Begiratu src/sekretuak.h.");
+        Serial.println("Wifia: WiFi.begin-ek ez du onartu: ziurrenik aurreko saiakera oraindik martxan (hurrengoan berriz). "
+                       "Beti gertatzen bada, begiratu src/sekretuak.h (SSID/pasahitza luzeegia).");
     }
 }
 

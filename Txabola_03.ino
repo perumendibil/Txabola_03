@@ -57,6 +57,15 @@ struct AbisuKontuaRtc {
     uint32_t kopurua;
 };
 
+// Abisuen ilara ere RTC memorian, arrazoi beragatik: 30 min-ko berrabiaraztean (konexiorik_ez) bidali gabeko abisuak
+// galtzen ziren, «Pastorea berriz piztuta» barne (plakan ikusia, 2026-12-19). Argia itzaltzean bai, galtzen dira.
+constexpr uint32_t ABISU_ILARA_RTC_MAGIA = 0x54584149;   // «TXAI»
+struct AbisuIlaraRtc {
+    uint32_t magia;
+    uint32_t kopurua;
+    char testuak[ABISU_ILARA_LUZERA][ABISU_TESTU_MAX_BYTE];
+};
+
 // ============================================================================
 // Sentsoreak: hemen irakurtzen den bakarra wifiaren seinalea da
 // ============================================================================
@@ -100,9 +109,10 @@ static bool latidoa_behin_bidalia = false;     // abiarazte honetan latido-deiri
 static uint32_t rele_saiakera_ms[RELE_KOPURUA];
 static bool rele_saiakera_egina[RELE_KOPURUA];
 
-// Abisuen ilara. 0. posizioa = hurrengoa bidaltzeko.
-static char abisu_ilara[ABISU_ILARA_LUZERA][ABISU_TESTU_MAX_BYTE];
-static uint8_t abisu_kopurua = 0;
+// Abisuen ilara, RTC memorian (AbisuIlaraRtc). 0. posizioa = hurrengoa bidaltzeko. setup()-ek baliozkotzen du.
+static RTC_NOINIT_ATTR AbisuIlaraRtc abisu_ilara_rtc;
+static auto& abisu_ilara = abisu_ilara_rtc.testuak;
+static uint32_t& abisu_kopurua = abisu_ilara_rtc.kopurua;
 static uint8_t abisu_saiakerak = 0;            // lehen abisuarekin egindako saiakerak
 static uint32_t abisu_azken_saiakera_ms = 0;
 static RTC_NOINIT_ATTR AbisuKontuaRtc abisu_kontua_rtc;   // egunean 20 gehienez (abisua_onartu); setup()-ek baliozkotzen du
@@ -151,17 +161,24 @@ static void abisua_gehitu(const char* formatua, ...) {
 // Tenporizadorearen segurtasun-abisuak (5 min lehenago eta berriz piztean): ilararen hasieran, eta ez dira eguneko
 // mugan (ABISU_MAX_EGUNEKO) kontatzen: ezin dira ohiko abisuek bete duten muga batengatik galdu (esi elektrikoa).
 // Informatzeko bakarrik dira: errelea ez dute inoiz atzeratzen, bidali ala ez.
-// Tenporizadorearen aurre-abisua: bi lekutan erabiltzen da (gehitu eta, zaharkituta badago, kendu), testu bera izan dadin.
-#define AURRE_ABISU_FORMATUA "%s 5 min barru berriz piztuko da (tenporizadorea)"
+// Tenporizadorearen aurre-abisua: «<izena> HH:MMan berriz piztuko da (tenporizadorea)». Amaierako ordua dakar, ez «5 min
+// barru»: tenporizadorea 5 min baino laburragoa bada, abisua berehala ateratzen da eta «5 min» gezurra litzateke.
+#define AURRE_ABISU_AMAIERA " berriz piztuko da (tenporizadorea)"
 
-// Ilaran bidali gabe dagoen abisu bat kentzen du (testu berdina). Lehena bazen, bere saiakerak ere bai.
-static void abisua_kendu(const char* testua) {
-    for (uint8_t j = 0; j < abisu_kopurua; j++) {
-        if (strcmp(abisu_ilara[j], testua) != 0) { continue; }
+// Errele baten aurre-abisu guztiak kentzen ditu ilaratik (bidali gabeak). Lehena bazen, bere saiakerak ere bai.
+// Ordua testuan dagoenez, izenaz eta amaieraz bilatzen da: tenporizadore zahar baten abisua ere kentzen du.
+static void aurre_abisuak_kendu(const char* izena) {
+    const size_t izen_luzera = strlen(izena);
+    const size_t amaiera_luzera = strlen(AURRE_ABISU_AMAIERA);
+    for (uint8_t j = 0; j < abisu_kopurua;) {
+        const char* t = abisu_ilara[j];
+        const size_t n = strlen(t);
+        const bool berea = n > izen_luzera + amaiera_luzera && strncmp(t, izena, izen_luzera) == 0 && t[izen_luzera] == ' ' &&
+                           strcmp(t + n - amaiera_luzera, AURRE_ABISU_AMAIERA) == 0;
+        if (!berea) { j++; continue; }
         memmove(abisu_ilara[j], abisu_ilara[j + 1], sizeof(abisu_ilara[0]) * (abisu_kopurua - j - 1));
         abisu_kopurua--;
         if (j == 0) { abisu_saiakerak = 0; }
-        return;
     }
 }
 
@@ -378,6 +395,17 @@ void setup() {
         abisu_kontua_rtc.kopurua > ABISU_MAX_EGUNEKO) {
         abisu_kontua_rtc = AbisuKontuaRtc{ABISU_RTC_MAGIA, 0, 0};
     }
+    if (esp_reset_reason() == ESP_RST_POWERON || abisu_ilara_rtc.magia != ABISU_ILARA_RTC_MAGIA ||
+        abisu_ilara_rtc.kopurua > ABISU_ILARA_LUZERA) {
+        abisu_ilara_rtc.magia = ABISU_ILARA_RTC_MAGIA;
+        abisu_ilara_rtc.kopurua = 0;
+    }
+    for (uint8_t j = 0; j < ABISU_ILARA_LUZERA; j++) {
+        abisu_ilara[j][ABISU_TESTU_MAX_BYTE - 1] = '\0';   // RTC-ko zabor erdi-baliozkoak ezin du strcpy/strcmp-a luzatu
+    }
+    if (abisu_kopurua > 0) {
+        Serial.printf("[ino] berrabiarazte aurreko %lu abisu bidaltzeko daude\n", static_cast<unsigned long>(abisu_kopurua));
+    }
 
     // 2. NVS. Hemendik aurrera funtzio bool bakoitzaren emaitza biltegi_ok()-etik pasatzen da.
     biltegi_ok(biltegia_hasieratu());
@@ -524,10 +552,13 @@ static void ordutegiak_ebaluatu(int64_t orain_s) {
             const TenporizadoreEkintza e =
                 tenporizadorea_ebaluatu(&g.tenporizadorea, &g.piztuta, &g.azken_aldaketa_s, ondoren, orain_s);
             if (e == TenporizadoreEkintza::ABISATU_AURRETIK) {
+                const OrduLokala amaiera = utc_lokalera(g.tenporizadorea.amaiera_s);
                 if (RELEAK[i].abisatu_berriz_piztean) {
-                    abisua_gehitu_lehentasunez(AURRE_ABISU_FORMATUA, RELEAK[i].izena);
+                    abisua_gehitu_lehentasunez("%s %02ld:%02ldan" AURRE_ABISU_AMAIERA, RELEAK[i].izena,
+                                               static_cast<long>(amaiera.ordua), static_cast<long>(amaiera.minutua));
                 }
-                Serial.printf("[ino] tenporizadorea: %s 5 min barru amaitzen da\n", RELEAK[i].id);
+                Serial.printf("[ino] tenporizadorea: %s %02ld:%02ld-an amaitzen da\n", RELEAK[i].id,
+                              static_cast<long>(amaiera.ordua), static_cast<long>(amaiera.minutua));
                 rele_gorde(i);   // abisua_bidalita gordetzen da: berrabiarazteak ez du errepikatzen
                 continue;
             }
@@ -551,9 +582,7 @@ static void ordutegiak_ebaluatu(int64_t orain_s) {
         // Ordutegiaren ondorengo egoera behin-betikoa da hemen: piztuta badago, abisua.
         if (berriz_piztu_abisua && g.piztuta) {
             // Aurre-abisua oraindik bidali gabe badago (internetik gabe), zaharkituta dago: ez bidali «berriz piztuta»-ren ondoren.
-            char aurrekoa[ABISU_TESTU_MAX_BYTE];
-            snprintf(aurrekoa, sizeof(aurrekoa), AURRE_ABISU_FORMATUA, RELEAK[i].izena);
-            abisua_kendu(aurrekoa);
+            aurre_abisuak_kendu(RELEAK[i].izena);
             abisua_gehitu_lehentasunez("%s berriz piztuta: tenporizadorea amaitu da", RELEAK[i].izena);
         }
     }
