@@ -70,6 +70,8 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
 | Red de la app y ESP32 simulado | `cd probak && npm install` (una vez), y desde la raíz: `node --test probak/sarea.test.mjs` |
 | JARVIS (lógica, sin red ni clave) | `node --test probak/laburpena.test.mjs probak/jarvis.test.mjs probak/gemini.test.mjs probak/ahotsa.test.mjs` |
 | JARVIS de punta a punta (Chromium, broker local, simulador y Gemini de mentira) | `node --test probak/jarvis_e2e.mjs`; con capturas: variable `JARVIS_ARGAZKIAK=<carpeta>` |
+| JARVIS con Gemini real (a mano; gasta cupo gratis) | `node probak/jarvis_gemini_benetan.mjs gemini-jarvis-clave.txt "pregunta"` (la clave en un archivo; no se imprime) |
+| Actualización de la app (service worker, a mano) | `node probak/sw_proba.mjs` |
 | Probar la app sin placa ni EMQX | `node probak/broker_lokala.mjs` y `python -m http.server 8000 --bind 127.0.0.1`. Abre `http://127.0.0.1:8000/probak/esp32_simulatua.html` (contraseña `proba-esp32`) y `http://127.0.0.1:8000/docs/index.html?broker=ws://127.0.0.1:8083` (usuario `txabola-familia`, contraseña `proba-familia`; contraseñas de prueba) |
 
 ## Documentos
@@ -77,3 +79,5 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
 - `PLAN.md`: el diseño de la fase 1 y el contrato MQTT.
 - `PLAN-fase2.md` y `PLAN-fase2-tareas.md`: días, horas de luz, temporizador y aviso de «sin señal».
 - `TRASPASO.md`: dónde está el proyecto, qué se ha comprobado y cómo, y lo que falta.
+- `PLAN-jarvis.md`: el plan del asistente IA de la app.
+- `IDEAS-futuras.md`: proyectos e ideas para después (lluvia, DS3231, gallinero, puerta de las ovejas, botones, wifi), con el orden propuesto y la lista de la compra.

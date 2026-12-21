@@ -1,6 +1,6 @@
 # Traspaso · Txabola_03
 
-**Última actualización:** 2026-12-21 · Claude
+**Última actualización:** 2026-12-22 · Claude
 
 ## Dónde estamos
 
@@ -8,7 +8,13 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 ## Siguiente paso exacto
 
-**Dónde estamos (2026-12-19, tarde):** pruebas en la placa terminadas y superadas (P1–P5 y las 5 del temporizador), con el energizador DESCONECTADO. Firmware con los arreglos de seguridad grabado en la placa (`EraseFlash=none`). App publicada en GitHub Pages. Lo siguiente es la lista física antes de conectar el energizador (punto 3).
+**Dónde estamos (2026-12-22, cierre de sesión):** JARVIS, el asistente IA de la app, está terminado, publicado (`txabola-9`) y probado por el usuario en el iPhone con la Oilo argia («va bastante bien»). Detalle en la sección «JARVIS» de abajo. Lo siguiente:
+1. Probar el Pastorea con JARVIS, **con alguien delante de la valla**.
+2. Antes de usar horarios en el Pastorea, ver con la luz qué hace el ESP32 si recibe un horario nuevo estando fuera de franja.
+3. Wifi: recoger las pruebas pendientes; la app marcó −85/−86 dBm el 2026-12-21.
+4. Proyectos nuevos (lluvia, DS3231, gallinero, puerta de las ovejas, botones): todos en **`IDEAS-futuras.md`**, con el orden propuesto y la lista de la compra.
+
+**Dónde estábamos (2026-12-19, tarde):** pruebas en la placa terminadas y superadas (P1–P5 y las 5 del temporizador), con el energizador DESCONECTADO. Firmware con los arreglos de seguridad grabado en la placa (`EraseFlash=none`). App publicada en GitHub Pages. Lo siguiente es la lista física antes de conectar el energizador (punto 3).
 
 1. **Revisión de seguridad** (`codigo-revisor`, 2026-12-19), hallazgos comprobados en el código y arreglados con el sí del usuario. Compilados, con pruebas en el PC, grabados en la placa (arranque #18) y H2 comprobado (16:19: apagar desde la app → «Pastorea itzalita»; encender → nada):
    - H1: sin hora, el ESP32 acepta «encender» sin temporizador (antes rechazaba todo y un temporizador de apagado cortado por un corte de luz sin red dejaba la valla apagada sin salida). La app solo deja el interruptor para encender en ese caso.
