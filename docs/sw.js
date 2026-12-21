@@ -2,7 +2,7 @@
 // Fitxategi guztiak bertsio bakoitzeko cache batean gordetzen dira, denak batera: horrela ez da inoiz bertsio
 // zaharreko modulu bat berriarekin nahasten. KONTUZ: docs/-n zerbait aldatu eta argitaratzen den bakoitzean,
 // BERTSIOA igo; bestela mugikorrek bertsio zaharra erabiltzen jarraituko dute (README).
-const BERTSIOA = "txabola-6";   // JARVIS: laburpen-txartela, txata eta galdera-elkarrizketa
+const BERTSIOA = "txabola-7";   // eguneraketa sendoa (HTTP cachea saihestu, iOS-en itzultzean begiratu)
 
 const FITXATEGIAK = [
   "./",
@@ -31,7 +31,13 @@ const FITXATEGIAK = [
 
 self.addEventListener("install", (gertaera) => {
   gertaera.waitUntil(
-    caches.open(BERTSIOA).then((cachea) => cachea.addAll(FITXATEGIAK)).then(() => self.skipWaiting()),
+    // cache: "reload": nabigatzailearen HTTP cachea saihestu. GitHub Pages-ek max-age=600 jartzen du, eta bestela bertsio
+    // berriaren cachean fitxategi zaharrak gorde zitezkeen (iPhone-n ikusia, 2026-12-21: JARVIS zaharra txabola-6rekin)
+    caches.open(BERTSIOA)
+      .then((cachea) => cachea.addAll(FITXATEGIAK.map((f) => new Request(f, { cache: "reload" }))))
+      // Huts eginez gero, cache erdi-betea ezabatu: bestela oinak bertsio hori erakutsiko luke (Codex)
+      .catch((e) => caches.delete(BERTSIOA).then(() => { throw e; }))
+      .then(() => self.skipWaiting()),
   );
 });
 

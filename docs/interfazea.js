@@ -927,7 +927,35 @@ setInterval(() => {
 
 if ("serviceWorker" in navigator &&
     (location.protocol === "https:" || new URLSearchParams(location.search).has("sw"))) {
-  navigator.serviceWorker.register("sw.js").catch((e) => console.warn("service worker:", e.message));
+  // Bertsio berri batek kontrola hartzen duenean, behin berriro kargatu: bestela irekita dagoen orriak bertsio zaharra
+  // erabiltzen jarraitzen du. Lehen aldiz instalatzean ez (ez zegoen kontrolatzailerik).
+  // Agindu bat baieztapenaren zain edo elkarrizketa bat irekita badago, ez da berehala kargatzen (Codex): app-etik
+  // irtetean bai, iritzirik galdu gabe.
+  const kontrolatuta = Boolean(navigator.serviceWorker.controller);
+  let bertsioBerria = false;
+  let birkargatzen = false;
+  const lanpetuta = () => app.zainak.length > 0 || Boolean(document.querySelector("dialog[open]"));
+  const birkargatu = () => { if (!birkargatzen) { birkargatzen = true; location.reload(); } };
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!kontrolatuta) return;
+    bertsioBerria = true;
+    if (!lanpetuta()) birkargatu();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (bertsioBerria && document.visibilityState === "hidden") birkargatu();
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+    .then((erregistroa) => {
+      // iOS-eko app instalatua atzealdetik itzultzean ez da nabigatzen, eta ez du eguneraketarik begiratzen: eskuz
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") erregistroa.update().catch(() => {});
+      });
+    })
+    .catch((e) => console.warn("service worker:", e.message));
+  // Zein bertsio dagoen ikusgai (oinean): eguneratu den ala ez jakiteko
+  caches.keys()
+    .then((gakoak) => { $("bertsioa").textContent = `Bertsioa: ${gakoak.filter((g) => g.startsWith("txabola-")).sort((a, b) => parseInt(a.slice(8), 10) - parseInt(b.slice(8), 10)).pop() ?? "—"}`; })
+    .catch(() => {});
 }
 
 const gordetakoSaioa = saioaKargatu();

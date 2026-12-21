@@ -50,7 +50,7 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
 - **Se publica con GitHub Pages** desde la carpeta `docs/`.
   - Todas las páginas de una cuenta comparten el origen `https://<usuario>.github.io` y, con él, el `localStorage` donde la app guarda usuario y contraseña.
   - Así que no publiques otras páginas en esa cuenta, o usa un dominio propio.
-- **Al cambiar algo de `docs/`**, sube `BERTSIOA` en `docs/sw.js`. Si no, los móviles siguen con la versión guardada.
+- **Al cambiar algo de `docs/`**, sube `BERTSIOA` en `docs/sw.js`. Si no, los móviles siguen con la versión guardada. La versión que tiene cada móvil se ve en el pie de la app («Bertsioa: txabola-N»). Al volver a la app, busca versión nueva y se recarga sola (si no hay una orden pendiente ni un diálogo abierto; si los hay, al salir de la app). GitHub Pages pone 10 min de caché: un cambio puede tardar eso en llegar.
 - **Dependencias copiadas, sin CDN al usarla:**
   - MQTT.js **5.18.0**, en `docs/vendor/mqtt.esm.js` (SHA-256 `005a663c00ab094c67e2a03b7fd9e062704471241bab0162984a06d5c59ad0b7`);
   - las fuentes Literata e IBM Plex Mono, en `docs/letrak/` (licencia OFL, junto a ellas).
