@@ -10,7 +10,7 @@ import {
 } from "./jarvis.mjs";
 import { geminiDeitu, gakoaGorde, gakoaKargatu, gakoaAhaztu, laburpenaGorde, laburpenaKargatu } from "./gemini.mjs";
 import { ahotsaBadago, entzun, esan } from "./ahotsa.mjs";
-import { releAldaketaBaimenduta, ordutegiAldaketaBaimenduta, ordutegiBera } from "./logika.mjs";
+import { releAldaketaBaimenduta, ordutegiAldaketaBaimenduta, ordutegiBera, ERLOJU_ZUZENKETA_S } from "./logika.mjs";
 import { TXABOLA_ZONA } from "./aurkezpena.mjs";
 
 // PLAN-jarvis.md: laburpena IAri gutxienez 10 minutuko tartearekin eskatzen zaio (kupo librea aurrezteko).
@@ -18,6 +18,7 @@ export const LABURPEN_TARTE_MIN_S = 600;
 // Galdera ireki eta minutu bat pasa ondoren, «Sí» ukitzeak ez du ezer bidaltzen: egoera zaharra izan daiteke.
 export const BAIEZTAPEN_MUGA_MS = 60000;
 const MEZU_MAX = 60;              // DOMak ez dezan etengabe hazi (txata memorian bakarrik dago)
+const JARRAIPEN_MUGA_MS = 15000;  // interfazearen AGINDU_MUGA_MS (10 s) baino gehiago: hark erabaki dezan lehenik
 const LABURPEN_ANIMAZIO_MS = 1200; // IAren laburpena iristean, testuak duen sarrera-animazioaren iraupena
 
 const ORDU_FORMATUA = new Intl.DateTimeFormat("eu", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TXABOLA_ZONA });
@@ -74,6 +75,7 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   let txatZain = false;          // galdera bat Gemini-ren zain
   let entzuten = null;           // ahotsa.entzun-en kudeatzailea | null
   let proposamena = null;        // irekita dagoen galdera: { ekintza, galdera, ireki_ms, oinarria }
+  const jarraipenak = [];        // bidalitako aginduak, gailuaren baieztapenaren zain: { ...ekintza, izena, bidalita_ms, sarrera }
 
   // -------------------------------------------------------------------------
   // Txata
@@ -229,18 +231,27 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   function elkarrizketaItxi(mezua) {
     proposamena = null;
     if (el.elkarrizketa.open) el.elkarrizketa.close();
-    if (mezua) mezuaGehitu("sistema", mezua);
+    if (mezua) emaitzaJakinarazi(mezua);
+  }
+
+  // Elkarrizketaren emaitza txatean eta historian: IAk jakin dezan «Sí» ukitu den eta bidali den
+  // (bestela, «¿se ha activado?» galdetzean ekintza berriro proposatzen zuen; iPhone-ko proba, 2026-12-21)
+  // sarrera: zein historia-txandari dagokion (aginduarena); bitartean beste galdera bat egin bada, ez azkenari (Codex)
+  function emaitzaJakinarazi(testua, historian = testua, sarrera = historia.at(-1)) {
+    mezuaGehitu("sistema", testua);
+    if (sarrera?.rola === "model") sarrera.testua += `\n[Resultado: ${historian}]`;
   }
 
   // No, Esc edo beste edozein ixtea (gure kodeak ez duena)
   el.elkarrizketa.addEventListener("close", () => {
-    if (proposamena) { proposamena = null; mezuaGehitu("sistema", "Vale, no envío nada."); }
+    if (proposamena) { proposamena = null; emaitzaJakinarazi("Vale, no envío nada.", "la persona tocó «No»; no se envió nada."); }
   });
   el.ez.addEventListener("click", () => el.elkarrizketa.close());
 
   el.bai.addEventListener("click", async (gertaera) => {
     if (!gertaera.isTrusted || !proposamena) return; // script batek sortutako klik bat ez da ukitzea
     const p = proposamena;
+    const sarrera = historia.at(-1); // aginduaren txanda: emaitzak hor idazten dira, bitartean beste galdera bat egin arren
     if (performance.now() - p.ireki_ms > BAIEZTAPEN_MUGA_MS) {
       return elkarrizketaItxi("La pregunta ha caducado (más de 60 s). No se ha enviado nada; vuelve a pedírmelo.");
     }
@@ -259,9 +270,10 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     } catch (e) {
       console.error("JARVIS: bidalketak huts egin du:", e);
     }
-    mezuaGehitu("sistema", bidalita
-      ? `Orden enviada; la tarjeta de ${izena} dirá cuando el gailua la confirme.`
-      : `No se ha enviado: el servidor no ha aceptado la orden o ya no se podía mandar. Mira la tarjeta de ${izena}.`);
+    if (bidalita) jarraipenak.push({ ...p.ekintza, izena, bidalita_ms: Date.now(), sarrera });
+    emaitzaJakinarazi(bidalita
+      ? `Orden enviada; ahora miro si el ESP32 la confirma.`
+      : `No se ha enviado: el servidor no ha aceptado la orden o ya no se podía mandar. Mira la tarjeta de ${izena}.`, undefined, sarrera);
   });
 
   // Galdera irekita dagoen bitartean egoera aldatzen bada, ixten da (eguneratu()-k deitzen du, segundoro eta mezu bakoitzean)
@@ -387,10 +399,41 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     if (e.getAttribute(izena) !== balioa) e.setAttribute(izena, balioa);
   }
 
+  // Bidalitako aginduaren jarraipena: gailuak baieztatu arte (interfazearen «zain» desagertu arte) itxaron eta gero
+  // egoeran begiratu benetan geratu den (adib. tenporizadorea, noiz arte). Erabiltzaileak eskatua, 2026-12-21.
+  function jarraipenaBegiratu(iku) {
+    for (const j of [...jarraipenak]) jarraipenBatBegiratu(iku, j);
+  }
+
+  function jarraipenBatBegiratu(iku, j) {
+    const { releId, ordutegia, piztu, iraupena_s, izena, bidalita_ms, sarrera } = j;
+    const zain = (iku.zainak ?? []).some((z) => z.releId === releId && Boolean(z.ordutegia) === Boolean(ordutegia));
+    if (zain && Date.now() - bidalita_ms < JARRAIPEN_MUGA_MS) return;
+    jarraipenak.splice(jarraipenak.indexOf(j), 1);
+    const rele = iku.egoera?.releak?.find((r) => r.id === releId);
+    const egoera = (p) => (p ? "encendido" : "apagado");
+    let testua = `El ESP32 todavía no lo ha confirmado. Mira la tarjeta de ${izena}.`;
+    if (rele && ordutegia) {
+      if (objektua(rele.ordutegia) && ordutegiBera(rele.ordutegia, ordutegia)) testua = `El ESP32 ha confirmado el horario nuevo de ${izena}.`;
+    } else if (rele && rele.piztuta === piztu) {
+      const t = rele.tenporizadorea;
+      // Amaiera bidalitako aginduarena izan behar da (bidalita + iraupena, erlojuen aldea barne): bestela lehendik zegoen
+      // tenporizadore bat «baieztatutzat» hartuko litzateke, gailuak agindua baztertuta ere (Codex)
+      const guria = Number.isFinite(t?.amaiera_s) && Math.abs(t.amaiera_s - (bidalita_ms / 1000 + iraupena_s)) <= ERLOJU_ZUZENKETA_S;
+      if (iraupena_s > 0 && t?.piztuta === piztu && guria) {
+        testua = `El ESP32 lo ha confirmado: ${izena} ${egoera(piztu)} hasta las ${ORDU_FORMATUA.format(t.amaiera_s * 1000)}; después, ${egoera(t.ondoren)}.`;
+      } else if (iraupena_s === 0 && !t) {
+        testua = `El ESP32 lo ha confirmado: ${izena} ${egoera(piztu)}.`;
+      }
+    }
+    emaitzaJakinarazi(testua, testua, sarrera);
+  }
+
   function eguneratu() {
     const iku = ikuspegia();
     laburpenaMarraztu(iku, Date.now());
     elkarrizketaZaindu(iku);
+    jarraipenaBegiratu(iku);
   }
 
   eguneratu();

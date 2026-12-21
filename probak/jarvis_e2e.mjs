@@ -225,8 +225,10 @@ proba("Errelea: galdera irekitzen da eta 0 agindu; «No» → 0; «Sí» → zeh
   await i.galdetu("enciende la luz de las gallinas");
   await i.elkarrizketaIrekita();
   await i.orria.click("#jarvis-bai");
-  await i.txatean(/Orden enviada; la tarjeta de Oilo argia dirá cuando el gailua la confirme/);
+  await i.txatean(/Orden enviada; ahora miro si el ESP32 la confirma/);
   await i.testua(".rele:nth-of-type(2) .rele__egoera", /Piztuta/);
+  // Jarraipena: gailuak baieztatzen duenean txatak berak esaten du (erabiltzaileak eskatua)
+  await i.txatean(/El ESP32 lo ha confirmado: Oilo argia encendido\./, 15000);
   await lo(ISILTASUNA_MS);
   assert.equal(i.aginduak.length, 1, "«Sí»-k zehazki agindu bat argitaratu behar du");
   assert.equal(i.aginduak[0].gaia, "txabola/agindua/oiloargi/egoera");
@@ -246,6 +248,7 @@ proba("Ordutegia: galdera «Ahora/Nuevo» → 0; «Sí» → 1 argitalpen ordute
   await i.orria.click("#jarvis-bai");
   await i.txatean(/Orden enviada/);
   await i.testua(".rele:nth-of-type(2) .erregela__laburpena", /07:00/);
+  await i.txatean(/El ESP32 ha confirmado el horario nuevo de Oilo argia\./, 15000);
   await lo(ISILTASUNA_MS);
   assert.equal(i.aginduak.length, 1);
   assert.equal(i.aginduak[0].gaia, "txabola/agindua/oiloargi/ordutegia");
@@ -345,6 +348,18 @@ proba("IAren erantzuna berandu iristen da eta bitartean errelea aldatu da → ez
   await i.rele("Oilo argia").locator(".rele__goia .etengailua").click();
   await i.txatean(/ha cambiado mientras pensaba/, 8000);
   assert.ok(!(await i.mezuak()).some((m) => m.includes("está apagada")), "egoera zaharreko erantzuna erakutsi da");
+});
+
+// Erabiltzaileak eskatua (2026-12-21): tenporizadorea gailuak baieztatzen duenean, txatak noiz arte dagoen esaten du
+proba("Tenporizadorea 7 min: «Sí» → gailuak baieztatzen du eta txatak «hasta las HH:MM; después, apagado» dio", {
+  gemini: geminiEkintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 420 }),
+}, async (i) => {
+  await i.galdetu("enciende la luz de las gallinas siete minutos");
+  await i.elkarrizketaIrekita();
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/El ESP32 lo ha confirmado: Oilo argia encendido hasta las \d\d:\d\d; después, apagado\./, 15000);
+  assert.equal(i.aginduak.length, 1);
+  assert.match(i.aginduak[0].edukia, /^1 \d+ 420$/);
 });
 
 proba("Galdera iraungia (>60 s) → 0 agindu", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {

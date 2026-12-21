@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   testuinguruaSortu, laburpenEskaera, txatEskaera, erantzunaIrakurri, ekintzaProposatu, ordutegiTestua, laburpenGakoa,
-  GEMINI_ERROREAK, LABURPEN_ERROREAK, HISTORIA_MAX_TXANDA, GALDERA_MAX_KARAKTERE,
+  GEMINI_ERROREAK, LABURPEN_ERROREAK, HISTORIA_MAX_TXANDA, GALDERA_MAX_KARAKTERE, galderaBakarrikDa,
 } from "../docs/jarvis.mjs";
 import { gertaerakLaburtu } from "../docs/laburpena.mjs";
 import { egoeraIrakurri, erregistroaIrakurri } from "../docs/logika.mjs";
@@ -354,6 +354,9 @@ test("testuinguruaSortu: egoera.json eta erregistroa.json errealekin, eremu guzt
   assert.deepEqual(t.releak[0].tenporizadorea.ondoren, true);
   assert.match(t.releak[0].tenporizadorea.amaiera, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
   assert.deepEqual(t.releak[1].ordutegia, { gaituta: true, mota: "argia", argi_orduak: "15:00" });
+  // Gaurko tarteak, gailuak kalkulatuak (argi moduan eguzkiarekin): JARVIS-ek «gaur noiz pizten da?» erantzun dezan
+  assert.deepEqual(t.releak[1].gaur, [{ piztu: "02:45", itzali: "08:27" }]);
+  assert.deepEqual(t.releak[0].gaur, [{ piztu: "07:00", itzali: "09:00" }, { piztu: "18:00", itzali: "21:30" }]);
   assert.ok(t.gertaerak.length > 0 && t.gertaerak.every((g) => "ordua" in g && typeof g.que === "string"));
   // Gertaerak gaztelaniaz, kodeak idatzita: IAri euskarazko testurik ez
   assert.ok(t.gertaerak.some((g) => /^(corte de wifi|reinicio del ESP32|el ESP32 obtuvo la hora)/.test(g.que)), JSON.stringify(t.gertaerak));
@@ -560,4 +563,41 @@ test("testuinguruaSortu: «ayer» bien en la noche del cambio de hora de primave
   const g = { ordua_s: Date.UTC(2026, 2, 29, 21, 10) / 1000, abiaraztea: 1, piztuta_s: 0, mota: "wifi_etena", xehetasuna: 0, iraupena_s: 0 }; // 03-29 23:10
   const t = testuinguruaSortu(ikuspegia({ ordua_s: orain / 1000 }), [g], null, orain);
   assert.equal(t.gertaerak[0].momento, "ayer, noche");
+});
+
+// Codex: gaurko tarteak (gaurkoLeihoak): 00:00koa atzotik dator, itzali < piztu bihar amaitzen da
+test("testuinguruaSortu: tramos de hoy que vienen de ayer o acaban mañana van marcados", () => {
+  const iku = ikuspegia();
+  iku.egoera.releak[1].gaur = [{ piztu: "00:00", itzali: "06:00" }, { piztu: "12:00", itzali: "13:00" }, { piztu: "22:00", itzali: "06:00" }];
+  const t = testuinguruaSortu(iku, [], null, ORAIN_MS);
+  assert.deepEqual(t.releak[1].gaur, [
+    { piztu: "00:00", itzali: "06:00", ya_encendido_al_empezar_el_dia: true },
+    { piztu: "12:00", itzali: "13:00" },
+    { piztu: "22:00", itzali: "06:00", se_apaga_manana: true },
+  ]);
+});
+
+// iPhone-ko proba (2026-12-21): «¿se ha activado el temporizador de siete minutos?» → beste bat proposatu zuen
+test("pregunta marcada («pregunto», «es una pregunta») -> el esquema no deja proponer acciones", () => {
+  for (const g of ["Es una pregunta: ¿se ha activado la luz siete minutos?", "Te pregunto si funciona el temporizador", "Pregunta: ¿cuánto queda?"]) {
+    assert.equal(galderaBakarrikDa(g), true, g);
+    const eskema = txatEskaera({}, [], g).generationConfig.responseSchema;
+    assert.equal(eskema.properties.ekintzak, undefined, g);
+  }
+  for (const g of ["Enciende la luz siete minutos", "apaga el pastor sin preguntar"]) {
+    assert.equal(galderaBakarrikDa(g), false, g);
+    assert.ok(txatEskaera({}, [], g).generationConfig.responseSchema.properties.ekintzak, g);
+  }
+  // Sin marca, la instrucción general: preguntar por una acción hecha no es pedir que se repita
+  assert.match(txatEskaera({}, [], "hola").systemInstruction.parts[0].text, /preguntar por una acción ya hecha no es pedir que se repita/);
+});
+
+// iPhone-ko proba: «¿cuánto le queda?» → IAk kalkulatutako «5 minutos» datu-kontrolak botatzen zuen; orain kodeak ematen du
+test("testuinguruaSortu: el temporizador lleva lo que le queda, calculado por código", () => {
+  const iku = piztuta(ikuspegia(), "oiloargi", true, { tenporizadorea: { amaiera_s: ORAIN_S + 290, piztuta: true, ondoren: false } });
+  assert.equal(testuinguruaSortu(iku, [], null, ORAIN_MS).releak[1].tenporizadorea.queda, "5 min");
+  const iku2 = piztuta(ikuspegia(), "oiloargi", true, { tenporizadorea: { amaiera_s: ORAIN_S + 40, piztuta: true, ondoren: false } });
+  assert.equal(testuinguruaSortu(iku2, [], null, ORAIN_MS).releak[1].tenporizadorea.queda, "40 s");
+  const iku3 = piztuta(ikuspegia(), "oiloargi", true, { tenporizadorea: { amaiera_s: ORAIN_S - 5, piztuta: true, ondoren: false } });
+  assert.equal(testuinguruaSortu(iku3, [], null, ORAIN_MS).releak[1].tenporizadorea.queda, null);
 });
