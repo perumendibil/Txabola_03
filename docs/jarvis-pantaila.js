@@ -1,0 +1,389 @@
+// docs/jarvis-pantaila.js: JARVIS-en pantaila (laburpen-txartela, txata, ahotsa, gakoa eta «¿Lo hago?» elkarrizketa).
+// Hemen ez dago araurik: laburpena laburpena.mjs-k, galderak jarvis.mjs-k eta baimenak logika.mjs-k erabakitzen dituzte.
+// Ez du ezer argitaratzen (ez du sarerik inportatzen): agindu bat «Sí» ukitzen denean bakarrik irteten da, interfazeak
+// emandako releAldatu/ordutegiaBidali funtzioetatik, interruptoreak eta editoreak erabiltzen dituzten berberak.
+// Txateko eta elkarrizketako testu guztiak textContent-ekin sartzen dira: Gemini-ren testua ez da HTML gisa tratatzen.
+import { gertaerakLaburtu } from "./laburpena.mjs";
+import {
+  testuinguruaSortu, laburpenEskaera, laburpenIturria, txatEskaera, erantzunaIrakurri, ekintzaProposatu, laburpenGakoa,
+  GEMINI_ERROREAK, LABURPEN_ERROREAK, GALDERA_MAX_KARAKTERE, HISTORIA_MAX_TXANDA,
+} from "./jarvis.mjs";
+import { geminiDeitu, gakoaGorde, gakoaKargatu, gakoaAhaztu, laburpenaGorde, laburpenaKargatu } from "./gemini.mjs";
+import { ahotsaBadago, entzun, esan } from "./ahotsa.mjs";
+import { releAldaketaBaimenduta, ordutegiAldaketaBaimenduta, ordutegiBera } from "./logika.mjs";
+import { TXABOLA_ZONA } from "./aurkezpena.mjs";
+
+// PLAN-jarvis.md: laburpena IAri gutxienez 10 minutuko tartearekin eskatzen zaio (kupo librea aurrezteko).
+export const LABURPEN_TARTE_MIN_S = 600;
+// Galdera ireki eta minutu bat pasa ondoren, «Sí» ukitzeak ez du ezer bidaltzen: egoera zaharra izan daiteke.
+export const BAIEZTAPEN_MUGA_MS = 60000;
+const MEZU_MAX = 60;              // DOMak ez dezan etengabe hazi (txata memorian bakarrik dago)
+const LABURPEN_ANIMAZIO_MS = 1200; // IAren laburpena iristean, testuak duen sarrera-animazioaren iraupena
+
+const ORDU_FORMATUA = new Intl.DateTimeFormat("eu", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TXABOLA_ZONA });
+
+// logika.mjs-ren baimen-arrazoiak → gaztelaniaz («No se ha enviado: …»)
+const BAIMEN_MOTIBOAK = {
+  ezezaguna: "el gailua no está en línea o sus datos son viejos",
+  rele_ezezaguna: "el gailua ya no tiene ese relé",
+  zain: "ya hay una orden de ese relé esperando confirmación",
+  ordurik_ez: "el gailua todavía no tiene hora",
+  iraupena: "la duración no es válida",
+  piztu: "no está claro si hay que encender o apagar",
+};
+
+const AHOTS_LAGUNTZA = "Puedes usar el micrófono del teclado del iPhone en el campo de texto.";
+const AHOTS_ERROREAK = {
+  "not-allowed": "No tengo permiso para usar el micrófono: mira los permisos de la app.",
+  "service-not-allowed": "No tengo permiso para usar el micrófono: mira los permisos de la app.",
+  "no-speech": "No he oído nada.",
+  network: "El reconocimiento de voz necesita internet y no lo ha conseguido.",
+};
+
+const objektua = (x) => x !== null && typeof x === "object";
+
+/**
+ * ikuspegia: () => { egoera, erregistroa, freskoa, linean, zainak } (interfazea.js; JARVIS-ek irakurtzen du, ez du aldatzen).
+ * releAldatu / ordutegiaBidali: aginduak bidaltzen dituzten bi funtzioak (itzultzen dute brokerrak onartu duen ala ez).
+ * → { eguneratu() }: interfazeak marraztu() bakoitzean deitzen du.
+ */
+export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    laburpena: $("jarvis-laburpena"), laburpenTestua: $("jarvis-laburpen-testua"), iturria: $("jarvis-iturria"),
+    mezuak: $("jarvis-mezuak"), formularioa: $("jarvis-formularioa"), galdera: $("jarvis-galdera"),
+    mikrofonoa: $("jarvis-mikrofonoa"), bidali: $("jarvis-bidali"),
+    gakoa: $("jarvis-gakoa"), gakoFormularioa: $("jarvis-gako-formularioa"), gakoEremua: $("jarvis-gako-eremua"),
+    gakoAhaztu: $("jarvis-gako-ahaztu"), gakoEgoera: $("jarvis-gako-egoera"),
+    elkarrizketa: $("jarvis-elkarrizketa"), elkTestua: $("jarvis-elkarrizketa-testua"), ez: $("jarvis-ez"), bai: $("jarvis-bai"),
+  };
+
+  const historia = [];          // [{ rola: "user" | "model", testua }]; memorian bakarrik
+  let gemGakoa = gakoaKargatu(); // string | null
+  let ia = laburpenaKargatu();   // azken IAren laburpena { laburpenGakoa, testua, sortua_ms } | null
+  let laburpenDeia = { zain: false, azkena_ms: 0, errorea: null }; // errorea: { gakoa, kodea } azken hutsegitekoa
+  let txatZain = false;          // galdera bat Gemini-ren zain
+  let entzuten = null;           // ahotsa.entzun-en kudeatzailea | null
+  let proposamena = null;        // irekita dagoen galdera: { ekintza, galdera, ireki_ms, oinarria }
+
+  // -------------------------------------------------------------------------
+  // Txata
+  // -------------------------------------------------------------------------
+
+  // mota: "user" | "jarvis" | "sistema" | "zain"
+  function mezuaGehitu(mota, testua) {
+    const li = document.createElement("li");
+    li.className = `jarvis__mezua jarvis__mezua--${mota}`;
+    li.textContent = testua;
+    el.mezuak.append(li);
+    while (el.mezuak.children.length > MEZU_MAX) el.mezuak.firstElementChild.remove();
+    el.mezuak.scrollTop = el.mezuak.scrollHeight;
+    return li;
+  }
+
+  function historiaGehitu(galdera, erantzuna) {
+    historia.push({ rola: "user", testua: galdera }, { rola: "model", testua: erantzuna });
+    historia.splice(0, Math.max(0, historia.length - HISTORIA_MAX_TXANDA));
+  }
+
+  // IAren erantzun batek esan dezakeena: lineako egoera eta erreleen egoera, tenporizadorea eta ordutegia
+  const egoeraAztarna = (iku) => JSON.stringify([iku.linean,
+    (iku.egoera?.releak ?? []).map((r) => [r.id, r.piztuta, r.tenporizadorea ?? null, r.ordutegia ?? null])]);
+
+  // ahotsez: galdera ahotsez egin bada, erantzuna ozenki irakurtzen da
+  async function galdetu(galdera, ahotsez) {
+    galdera = galdera.trim();
+    if (galdera === "" || txatZain || proposamena) return;
+    mezuaGehitu("user", galdera);
+    const erantzun = (testua) => { mezuaGehitu("jarvis", testua); if (ahotsez) esan(testua); };
+    if (galdera.length > GALDERA_MAX_KARAKTERE) return erantzun(`La pregunta es demasiado larga: ${GALDERA_MAX_KARAKTERE} caracteres como máximo.`);
+    if (!gemGakoa) return erantzun(GEMINI_ERROREAK.gakorik_ez);
+
+    txatZain = true;
+    el.bidali.disabled = true;
+    const pentsatzen = mezuaGehitu("zain", "JARVIS está pensando…");
+    try {
+      const iku = ikuspegia();
+      const orain = Date.now();
+      const gertaerak = iku.erregistroa?.gertaerak ?? null;
+      const testuingurua = testuinguruaSortu(iku, gertaerak, gertaerakLaburtu(gertaerak, iku, orain), orain);
+      const aztarnaLehen = egoeraAztarna(iku);
+      const gorputza = txatEskaera(testuingurua, historia, galdera);
+      const emaitza = await geminiDeitu(gemGakoa, gorputza);
+      pentsatzen.remove();
+      if (!emaitza.ok) return erantzun(GEMINI_ERROREAK[emaitza.errorea] ?? GEMINI_ERROREAK.erantzun_okerra);
+      const irakurrita = erantzunaIrakurri(emaitza.json, [testuingurua, galdera]); // iturriak: IAk ez dezala ordurik asmatu
+      if (!irakurrita.ok) return erantzun(GEMINI_ERROREAK[irakurrita.errorea]);
+      // Egoera ORAINGOA (Gemini-ren zain egon den bitartean aldatu daiteke), ez deia egitean zegoena
+      const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia());
+      if (p.mota === "galdera") {
+        // Galdera kodeak idazten du; IAren testua ez da erakusten, «ya lo he apagado» esan ez dezan
+        // Elkarrizketa LEHENIK: huts egiten badu, txatean ez da «¿Lo hago?» elkarrizketarik gabe geratzen (segurtasun-berrikuspena)
+        elkarrizketaIreki(p);
+        historiaGehitu(galdera, p.galdera);
+        erantzun(p.galdera);
+      } else if (p.mota === "ezin") {
+        historiaGehitu(galdera, p.testua);
+        erantzun(p.testua);
+      } else if (egoeraAztarna(ikuspegia()) !== aztarnaLehen) {
+        // IAren testua deia egitean zegoen egoerari buruzkoa da: bitartean aldatu bada, ez da erakusten (Codex)
+        erantzun("El estado de la cuadra ha cambiado mientras pensaba. Vuelve a preguntármelo.");
+      } else {
+        historiaGehitu(galdera, irakurrita.testua);
+        erantzun(irakurrita.testua);
+      }
+    } catch (e) {
+      pentsatzen.remove();
+      console.error("JARVIS:", e);
+      erantzun(`Ha pasado algo inesperado (${e.message}). Vuelve a probar.`);
+    } finally {
+      txatZain = false;
+      el.bidali.disabled = false;
+    }
+  }
+
+  el.galdera.maxLength = GALDERA_MAX_KARAKTERE;
+  el.formularioa.addEventListener("submit", (g) => {
+    g.preventDefault();
+    const testua = el.galdera.value;
+    el.galdera.value = "";
+    galdetu(testua, false);
+  });
+
+  // -------------------------------------------------------------------------
+  // Ahotsa
+  // -------------------------------------------------------------------------
+
+  function mikrofonoaMarkatu(entzutenAri) {
+    el.mikrofonoa.setAttribute("aria-pressed", String(entzutenAri));
+    el.mikrofonoa.textContent = entzutenAri ? "Escuchando… (toca para parar)" : "Hablar";
+  }
+
+  function entzuteaGelditu() {
+    entzuten?.gelditu();
+    entzuten = null;
+    mikrofonoaMarkatu(false);
+  }
+
+  function ahotsErrorea(kodea) {
+    return `${AHOTS_ERROREAK[kodea] ?? `El reconocimiento de voz ha fallado (${kodea}).`} ${AHOTS_LAGUNTZA}`;
+  }
+
+  function mikrofonoaAldatu() {
+    if (entzuten) return entzuteaGelditu();
+    let amaituta = false; // entzun-ek errorea berehala eman dezake, kudeatzailea itzuli aurretik
+    const amaitu = () => { amaituta = true; entzuten = null; mikrofonoaMarkatu(false); };
+    try {
+      const kudeatzailea = entzun({
+        testua: (t) => { amaitu(); galdetu(t, true); },
+        errorea: (kodea) => { amaitu(); mezuaGehitu("sistema", ahotsErrorea(kodea)); },
+      });
+      if (!amaituta) { entzuten = kudeatzailea; mikrofonoaMarkatu(true); }
+    } catch (e) {
+      // start() jaurti dezake (adib. mikrofonoa beste zerbaitek erabiltzen du)
+      amaitu();
+      mezuaGehitu("sistema", ahotsErrorea(e.name || "start"));
+    }
+  }
+
+  el.mikrofonoa.hidden = !ahotsaBadago();
+  el.mikrofonoa.addEventListener("click", mikrofonoaAldatu);
+
+  // -------------------------------------------------------------------------
+  // Elkarrizketa: «¿Lo hago?». Agindu bakarra irteten da hemendik, eta «Sí» ukitu ondoren bakarrik.
+  // -------------------------------------------------------------------------
+
+  const releIzena = (releId) => ikuspegia().egoera?.releak?.find((r) => r.id === releId)?.izena ?? releId;
+
+  // Galdera irekitzean errelearen egoera, tenporizadorea eta ordutegia, ekintza edozein dela (Codex): edozein aldatzen bada,
+  // galderak ez du gehiago egia esaten (adib. «después volverá…» ordutegiaren araberakoa da)
+  function oinarriaHartu(ekintza) {
+    const rele = ikuspegia().egoera.releak.find((r) => r.id === ekintza.releId);
+    return { piztuta: rele.piztuta, tenporizadorea: JSON.stringify(rele.tenporizadorea ?? null), ordutegia: structuredClone(rele.ordutegia) };
+  }
+
+  function elkarrizketaIreki(p) {
+    entzuteaGelditu(); // mikrofonoak ezin du «sí» entzun: ukitzea bakarrik balio du
+    // performance.now(): erloju monotonoa; mugikorraren ordua atzeratuta ere 60 s-ak benetakoak dira (Codex)
+    proposamena = { ekintza: p.ekintza, galdera: p.galdera, ireki_ms: performance.now(), oinarria: oinarriaHartu(p.ekintza) };
+    el.elkTestua.textContent = p.galdera.replace(/\s*¿Lo hago\?$/, ""); // izenburuak galdetzen du: «¿Lo hago?» behin
+    try {
+      el.elkarrizketa.showModal();
+    } catch (e) {
+      proposamena = null; // bestela JARVIS blokeatuta geratuko litzateke, elkarrizketa ikusgai egon gabe
+      throw e;
+    }
+    el.ez.focus(); // fokua «No»-n: Enter bat berandu ez dadin agindu bat bidali
+  }
+
+  // mezua: txatean azaltzeko (hutsik: ezer ez). proposamena lehenik garbitzen da: «close» gertaerak ez du bigarren mezurik jartzen.
+  function elkarrizketaItxi(mezua) {
+    proposamena = null;
+    if (el.elkarrizketa.open) el.elkarrizketa.close();
+    if (mezua) mezuaGehitu("sistema", mezua);
+  }
+
+  // No, Esc edo beste edozein ixtea (gure kodeak ez duena)
+  el.elkarrizketa.addEventListener("close", () => {
+    if (proposamena) { proposamena = null; mezuaGehitu("sistema", "Vale, no envío nada."); }
+  });
+  el.ez.addEventListener("click", () => el.elkarrizketa.close());
+
+  el.bai.addEventListener("click", async (gertaera) => {
+    if (!gertaera.isTrusted || !proposamena) return; // script batek sortutako klik bat ez da ukitzea
+    const p = proposamena;
+    if (performance.now() - p.ireki_ms > BAIEZTAPEN_MUGA_MS) {
+      return elkarrizketaItxi("La pregunta ha caducado (más de 60 s). No se ha enviado nada; vuelve a pedírmelo.");
+    }
+    const { releId, ordutegia, piztu, iraupena_s } = p.ekintza;
+    const iku = ikuspegia(); // egoera ORAINGOA: galdera irekitzean zegoena ez da fidagarria
+    const baimena = ordutegia ? ordutegiAldaketaBaimenduta(iku, releId) : releAldaketaBaimenduta(iku, releId, piztu, iraupena_s);
+    if (!baimena.ok) {
+      return elkarrizketaItxi(`No se ha enviado: ${BAIMEN_MOTIBOAK[baimena.arrazoia] ?? "ahora mismo no se puede mandar esa orden"}.`);
+    }
+    // Itxi AWAIT aurretik: bigarren ukitze batek ez du ezer baieztatzeko aurkitzen (agindu bakarra)
+    elkarrizketaItxi();
+    const izena = releIzena(releId);
+    let bidalita = false;
+    try {
+      bidalita = ordutegia ? await ordutegiaBidali(releId, ordutegia) : await releAldatu(releId, piztu, iraupena_s);
+    } catch (e) {
+      console.error("JARVIS: bidalketak huts egin du:", e);
+    }
+    mezuaGehitu("sistema", bidalita
+      ? `Orden enviada; la tarjeta de ${izena} dirá cuando el gailua la confirme.`
+      : `No se ha enviado: el servidor no ha aceptado la orden o ya no se podía mandar. Mira la tarjeta de ${izena}.`);
+  });
+
+  // Galdera irekita dagoen bitartean egoera aldatzen bada, ixten da (eguneratu()-k deitzen du, segundoro eta mezu bakoitzean)
+  function elkarrizketaZaindu(iku) {
+    if (!proposamena) return;
+    const { releId } = proposamena.ekintza;
+    const rele = iku.egoera?.releak?.find((r) => r.id === releId);
+    let arrazoia = null;
+    if (!iku.linean) arrazoia = "El gailua se ha quedado fuera de línea.";
+    else if (!rele) arrazoia = "El gailua ya no tiene ese relé.";
+    else if (!objektua(rele.ordutegia) || !ordutegiBera(rele.ordutegia, proposamena.oinarria.ordutegia)) {
+      arrazoia = `El horario de ${rele.izena} ha cambiado mientras tanto.`;
+    } else if (rele.piztuta !== proposamena.oinarria.piztuta
+      || JSON.stringify(rele.tenporizadorea ?? null) !== proposamena.oinarria.tenporizadorea) {
+      arrazoia = `El estado de ${rele.izena} ha cambiado mientras tanto.`;
+    }
+    if (arrazoia) elkarrizketaItxi(`${arrazoia} Pregunta cerrada: no se ha enviado nada.`);
+  }
+
+  // -------------------------------------------------------------------------
+  // Gakoa
+  // -------------------------------------------------------------------------
+
+  function gakoEgoeraJarri(testua, errorea = false) {
+    el.gakoEgoera.textContent = testua;
+    if (errorea) el.gakoEgoera.setAttribute("data-mota", "errorea");
+    else el.gakoEgoera.removeAttribute("data-mota");
+  }
+  const gakoEgoeraNormala = () => gakoEgoeraJarri(gemGakoa ? "Hay una clave guardada en este móvil." : "No hay clave guardada.");
+
+  el.gakoFormularioa.addEventListener("submit", (g) => {
+    g.preventDefault();
+    try {
+      gakoaGorde(el.gakoEremua.value.trim());
+    } catch (e) {
+      // Gakoa ez da inoiz mezuan jartzen
+      gakoEgoeraJarri(e instanceof RangeError
+        ? "La clave no vale: está vacía, tiene espacios o es demasiado larga. Cópiala otra vez entera."
+        : "No se ha podido guardar la clave en este navegador (¿modo privado?).", true);
+      return;
+    }
+    el.gakoEremua.value = ""; // gakoa ez da berriro erakusten
+    gemGakoa = gakoaKargatu();
+    gakoEgoeraNormala();
+    eguneratu();
+  });
+  el.gakoAhaztu.addEventListener("click", () => {
+    try {
+      gakoaAhaztu();
+    } catch (e) {
+      gakoEgoeraJarri("No se ha podido borrar la clave de este navegador.", true);
+      return;
+    }
+    el.gakoEremua.value = "";
+    gemGakoa = gakoaKargatu();
+    gakoEgoeraNormala();
+    eguneratu();
+  });
+  gakoEgoeraNormala();
+  el.gakoa.open = !gemGakoa; // gakorik gabe, ireki: hortik hasi behar da
+
+  // -------------------------------------------------------------------------
+  // Laburpen-txartela (euskaraz)
+  // -------------------------------------------------------------------------
+
+  const testua = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+
+  async function laburpenaEskatu({ gakoa, gem, iku, lab, gertaerak, orain }) {
+    laburpenDeia.zain = true;
+    laburpenDeia.azkena_ms = orain;
+    try {
+      const testuingurua = testuinguruaSortu(iku, gertaerak, lab, orain);
+      const emaitza = await geminiDeitu(gem, laburpenEskaera(testuingurua));
+      const irakurrita = emaitza.ok ? erantzunaIrakurri(emaitza.json, [laburpenIturria(testuingurua)]) : emaitza;
+      if (irakurrita.ok && irakurrita.testua.trim() !== "") {
+        // gakoa ESKAERA egitean zegoena: erregistroa bitartean aldatu bada, txartelak arauen testua erakutsiko du
+        ia = { laburpenGakoa: gakoa, testua: irakurrita.testua.trim(), sortua_ms: Date.now() };
+        laburpenDeia.errorea = null;
+        try {
+          laburpenaGorde(ia);
+        } catch (e) {
+          console.warn("laburpena ez da gorde:", e.message); // memorian geratzen da; hurrengo irekieran berriz eskatuko da
+        }
+        el.laburpena.setAttribute("data-berria", "");
+        setTimeout(() => el.laburpena.removeAttribute("data-berria"), LABURPEN_ANIMAZIO_MS);
+      } else {
+        laburpenDeia.errorea = { gakoa, kodea: irakurrita.ok ? "erantzun_okerra" : irakurrita.errorea };
+      }
+    } catch (e) {
+      console.error("JARVIS laburpena:", e);
+      laburpenDeia.errorea = { gakoa, kodea: "erantzun_okerra" };
+    } finally {
+      laburpenDeia.zain = false;
+      eguneratu();
+    }
+  }
+
+  function laburpenaMarraztu(iku, orain) {
+    const gertaerak = iku.erregistroa?.gertaerak ?? null;
+    const lab = gertaerakLaburtu(gertaerak, iku, orain);
+    // Gakoa: erregistroa + adi dauden puntuak. Gailua lineaz kanpo geratzen bada, IAren testu zaharrak «dena ondo» ez dezan esan
+    const gakoa = `${laburpenGakoa(gertaerak, orain)}#${lab.puntuak.filter((p) => p.adi).map((p) => p.mota + (p.releId ?? "")).join(",")}`;
+    const iaTestua = ia && ia.laburpenGakoa === gakoa ? ia.testua : null;
+
+    testua(el.laburpenTestua, iaTestua ?? lab.testua);
+    atributuaJarri(el.laburpena, "data-maila", lab.maila); // kolorea beti arauena, inoiz ez IAren erabakia
+    let iturria;
+    if (iaTestua) iturria = `IAren laburpena · ${ORDU_FORMATUA.format(ia.sortua_ms)}`;
+    else if (!gemGakoa) iturria = `Arauen laburpena (${LABURPEN_ERROREAK.gakorik_ez})`;
+    else if (laburpenDeia.zain) iturria = "Arauen laburpena · IA idazten ari da…";
+    else if (laburpenDeia.errorea?.gakoa === gakoa) {
+      iturria = `Arauen laburpena (${LABURPEN_ERROREAK[laburpenDeia.errorea.kodea] ?? LABURPEN_ERROREAK.besteak})`;
+    } else iturria = "Arauen laburpena";
+    testua(el.iturria, iturria);
+
+    const noizArte_ms = Math.max(laburpenDeia.azkena_ms, ia?.sortua_ms ?? 0) + LABURPEN_TARTE_MIN_S * 1000;
+    if (gemGakoa && gertaerak && iku.egoera && !iaTestua && !laburpenDeia.zain && orain >= noizArte_ms) {
+      laburpenaEskatu({ gakoa, gem: gemGakoa, iku, lab, gertaerak, orain });
+    }
+  }
+
+  function atributuaJarri(e, izena, balioa) {
+    if (e.getAttribute(izena) !== balioa) e.setAttribute(izena, balioa);
+  }
+
+  function eguneratu() {
+    const iku = ikuspegia();
+    laburpenaMarraztu(iku, Date.now());
+    elkarrizketaZaindu(iku);
+  }
+
+  eguneratu();
+  return { eguneratu };
+}

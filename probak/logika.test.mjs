@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import {
   egoeraIrakurri, erregistroaIrakurri, erantzunaIrakurri, egoeraFreskoa, releErakusteko,
   ordutegiaBalidatu, releAgindua, ordutegiAgindua, zainDaudenakEguneratu, saioaBalidatu,
+  releAldaketaBaimenduta, ordutegiAldaketaBaimenduta, ordutegiBera,
   AGINDU_MUGA_MS, FRESKO_MAX_S, JSON_BERTSIOA, GAI_AURREKARIA,
 } from "../docs/logika.mjs";
 
@@ -355,4 +356,90 @@ test("zainak: tenporizadore zahar batek ez du berria baieztatzen (Codex, 4. fase
   const berria = { amaiera_s: bidalita_ms / 1000 + 1800 + 60, piztuta: false, ondoren: true };
   const e2 = zainDaudenakEguneratu([zaina], { releak: [{ id: "pastor", piztuta: false, tenporizadorea: berria }] }, bidalita_ms + 2000);
   assert.equal(e2.baieztatuak.length, 1);
+});
+
+// ---- Aginduen baimena (interruptorea, editorea eta JARVIS) ----
+// ikuspegia normala: egoera freskoa, ordua duena, gailua linean, zain ezer ez
+const ikus = (aldaketak = {}) => ({ egoera: egoeraObj(), freskoa: true, linean: true, zainak: [], ...aldaketak });
+const ordurikGabe = () => { const e = egoeraObj(); e.ordua_s = null; return ikus({ egoera: e }); };
+const arrazoia = (e) => (e.ok ? null : e.arrazoia);
+
+test("releAldaketaBaimenduta: normala → ok; iraupena 60 eta 86400 → ok", () => {
+  assert.deepEqual(releAldaketaBaimenduta(ikus(), "pastor", true, 0), { ok: true });
+  assert.equal(releAldaketaBaimenduta(ikus(), "pastor", false, 60).ok, true);
+  assert.equal(releAldaketaBaimenduta(ikus(), "pastor", false, 86400).ok, true);
+});
+test("releAldaketaBaimenduta: iraupena 59, 86401, 90.5 eta «600» → 'iraupena'", () => {
+  for (const i of [59, 86401, 90.5, "600", -60, NaN]) {
+    assert.equal(arrazoia(releAldaketaBaimenduta(ikus(), "pastor", true, i)), "iraupena", String(i));
+  }
+});
+test("releAldaketaBaimenduta: ordurik gabe piztu bakarrik, tenporizadorerik gabe", () => {
+  assert.equal(releAldaketaBaimenduta(ordurikGabe(), "pastor", true, 0).ok, true);
+  assert.equal(arrazoia(releAldaketaBaimenduta(ordurikGabe(), "pastor", false, 0)), "ordurik_ez");
+  assert.equal(arrazoia(releAldaketaBaimenduta(ordurikGabe(), "pastor", true, 600)), "ordurik_ez");
+  assert.equal(arrazoia(releAldaketaBaimenduta(ordurikGabe(), "pastor", false, 600)), "ordurik_ez");
+});
+test("releAldaketaBaimenduta: egoerarik ez → 'ezezaguna', salbuespenik gabe (lehen petatzen zen)", () => {
+  assert.equal(arrazoia(releAldaketaBaimenduta(ikus({ egoera: null }), "pastor", true, 0)), "ezezaguna");
+});
+test("baimenak: egoera zaharra edo gailua lineaz kanpo → 'ezezaguna' (bi aginduetan)", () => {
+  for (const aldaketa of [{ freskoa: false }, { linean: false }]) {
+    assert.equal(arrazoia(releAldaketaBaimenduta(ikus(aldaketa), "pastor", true, 0)), "ezezaguna");
+    assert.equal(arrazoia(ordutegiAldaketaBaimenduta(ikus(aldaketa), "pastor")), "ezezaguna");
+  }
+});
+test("baimenak: rele ezezaguna → 'rele_ezezaguna' (bi aginduetan)", () => {
+  assert.equal(arrazoia(releAldaketaBaimenduta(ikus(), "valla", true, 0)), "rele_ezezaguna");
+  assert.equal(arrazoia(ordutegiAldaketaBaimenduta(ikus(), "valla")), "rele_ezezaguna");
+});
+test("baimenak: zain dagoen agindua → 'zain', baina bakoitza bere motakoa bakarrik blokeatzen du", () => {
+  const egoeraZaina = ikus({ zainak: [{ releId: "pastor", bidalita_ms: 1, piztu: true }] });
+  const ordutegiZaina = ikus({ zainak: [{ releId: "pastor", bidalita_ms: 1, ordutegia: { gaituta: true, tarteak: [] } }] });
+  assert.equal(arrazoia(releAldaketaBaimenduta(egoeraZaina, "pastor", false, 0)), "zain");
+  assert.equal(ordutegiAldaketaBaimenduta(egoeraZaina, "pastor").ok, true);
+  assert.equal(arrazoia(ordutegiAldaketaBaimenduta(ordutegiZaina, "pastor")), "zain");
+  assert.equal(releAldaketaBaimenduta(ordutegiZaina, "pastor", false, 0).ok, true);
+  assert.equal(releAldaketaBaimenduta(egoeraZaina, "oiloargi", true, 0).ok, true); // beste rele bat
+});
+test("ordutegiAldaketaBaimenduta: normala → ok; ordurik gabe → 'ordurik_ez' beti", () => {
+  assert.deepEqual(ordutegiAldaketaBaimenduta(ikus(), "oiloargi"), { ok: true });
+  assert.equal(arrazoia(ordutegiAldaketaBaimenduta(ordurikGabe(), "oiloargi")), "ordurik_ez");
+});
+// Codex-en berrikuspeneko kasuak (2026-12-21): lehen 3., 4., 5. eta 6.a huts egiten zuten
+test("baimenak (Codex): piztu boolearra ez bada → 'piztu' («\"false\"» testuak PIZTU bidaliko luke)", () => {
+  for (const okerra of ["false", "true", 0, 1, null, undefined]) {
+    assert.equal(arrazoia(releAldaketaBaimenduta(ikus(), "pastor", okerra, 0)), "piztu");
+  }
+});
+test("baimenak (Codex): ordua_s undefined → ordurik gabe bezala (ordutegia eta itzali baztertuta)", () => {
+  const ikuspegia = ikus();
+  ikuspegia.egoera = { ...ikuspegia.egoera, ordua_s: undefined };
+  assert.equal(arrazoia(ordutegiAldaketaBaimenduta(ikuspegia, "pastor")), "ordurik_ez");
+  assert.equal(arrazoia(releAldaketaBaimenduta(ikuspegia, "pastor", false, 0)), "ordurik_ez");
+});
+test("baimenak (Codex): itxura txarreko ikuspegia → 'ezezaguna', salbuespenik gabe", () => {
+  for (const okerra of [undefined, null, {}, { ...ikus(), zainak: undefined }, { ...ikus(), zainak: null },
+    { ...ikus(), egoera: { ordua_s: 1, releak: null } }]) {
+    assert.equal(arrazoia(releAldaketaBaimenduta(okerra, "pastor", true, 0)), "ezezaguna");
+    assert.equal(arrazoia(ordutegiAldaketaBaimenduta(okerra, "pastor")), "ezezaguna");
+  }
+});
+test("baimenak (Codex): formatu txarreko id-a egoeran badago ere → 'rele_ezezaguna'", () => {
+  const ikuspegia = ikus();
+  ikuspegia.egoera = { ...ikuspegia.egoera, releak: [...ikuspegia.egoera.releak, { id: "bad id" }] };
+  for (const id of ["bad id", "", 5, null]) {
+    assert.equal(arrazoia(ordutegiAldaketaBaimenduta(ikuspegia, id)), "rele_ezezaguna");
+    assert.equal(arrazoia(releAldaketaBaimenduta(ikuspegia, id, true, 0)), "rele_ezezaguna");
+  }
+});
+test("baimenak (Codex): beste rele baten zaina aurretik egonda ere blokeatzen du; iraupen erraldoia → 'iraupena'", () => {
+  const ikuspegia = { ...ikus(), zainak: [{ releId: "oiloargi", ordutegia: {} }, { releId: "pastor", piztu: false }] };
+  assert.equal(arrazoia(releAldaketaBaimenduta(ikuspegia, "pastor", true, 0)), "zain");
+  assert.equal(arrazoia(releAldaketaBaimenduta(ikus(), "pastor", true, Number.MAX_SAFE_INTEGER)), "iraupena");
+});
+
+test("ordutegiBera esportatuta dago", () => {
+  assert.equal(ordutegiBera({ mota: "argia", gaituta: true, argi_orduak: "15:00" }, { gaituta: true, mota: "argia", argi_orduak: "15:00" }), true);
+  assert.equal(ordutegiBera({ mota: "argia", gaituta: true, argi_orduak: "15:00" }, { gaituta: true, mota: "argia", argi_orduak: "16:00" }), false);
 });

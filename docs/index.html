@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Pasahitza mugikorrean gordetzen da (localStorage): beste jatorri edo script bati ez zaio ezer kargatzen uzten.
-     connect-src: EMQX (WSS, edozein ataka) eta proba lokaleko brokerra. worker-src blob:: MQTT.js-ek bere tenporizadoreak
+     connect-src: EMQX (WSS, edozein ataka), proba lokaleko brokerra eta Gemini (JARVIS). worker-src blob:: MQTT.js-ek bere tenporizadoreak
      worker batean jartzen ditu, atzealdeko fitxan nabigatzaileak keepalive-a ez moteltzeko. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' wss://*.emqxsl.com:* ws://localhost:* ws://127.0.0.1:*; manifest-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' wss://*.emqxsl.com:* ws://localhost:* ws://127.0.0.1:* https://generativelanguage.googleapis.com; manifest-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f3eee4">
 <meta name="description" content="Txabolako pastorea eta oilategiko argia, etxetik">
@@ -75,6 +75,39 @@
       <ul id="sentsoreak" class="zerrenda"></ul>
     </section>
 
+    <section class="jarvis" aria-labelledby="jarvis-izenburua">
+      <h2 id="jarvis-izenburua" class="atala__izenburua">JARVIS</h2>
+      <div id="jarvis-laburpena" class="jarvis__laburpena" data-maila="ezezaguna">
+        <p id="jarvis-laburpen-testua" class="jarvis__laburpen-testua"></p>
+        <p id="jarvis-iturria" class="jarvis__iturria"></p>
+      </div>
+
+      <div class="jarvis__txata">
+        <ol id="jarvis-mezuak" class="jarvis__mezuak" aria-live="polite" aria-label="Chat con JARVIS"></ol>
+        <form id="jarvis-formularioa" class="jarvis__formularioa" novalidate>
+          <label class="ezkutua" for="jarvis-galdera">Pregunta a JARVIS</label>
+          <input id="jarvis-galdera" type="text" autocomplete="off" enterkeyhint="send" placeholder="Pregunta algo sobre la cuadra">
+          <button id="jarvis-mikrofonoa" class="botoia botoia--isila jarvis__mikrofonoa" type="button" aria-pressed="false" hidden>Hablar</button>
+          <button id="jarvis-bidali" class="botoia" type="submit">Enviar</button>
+        </form>
+        <p class="jarvis__ohartarazpena">JARVIS no hace nada sin que toques «Sí», y no sabe si la valla tiene corriente: eso lo dice la tarjeta del Pastorea.</p>
+      </div>
+
+      <details id="jarvis-gakoa" class="jarvis__gakoa">
+        <summary>Clave de Gemini</summary>
+        <form id="jarvis-gako-formularioa" novalidate>
+          <label class="ezkutua" for="jarvis-gako-eremua">Clave de Gemini</label>
+          <input id="jarvis-gako-eremua" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"
+                 placeholder="Pega aquí la clave" aria-describedby="jarvis-gako-egoera">
+          <div class="jarvis__gako-botoiak">
+            <button type="submit" class="botoia">Guardar</button>
+            <button id="jarvis-gako-ahaztu" type="button" class="botoia botoia--isila">Olvidar</button>
+          </div>
+          <p id="jarvis-gako-egoera" class="jarvis__gako-egoera" aria-live="polite"></p>
+        </form>
+      </details>
+    </section>
+
     <section class="gertaerak" aria-labelledby="gertaerak-izenburua">
       <h2 id="gertaerak-izenburua" class="atala__izenburua">Azken gertaerak</h2>
       <ol id="gertaerak"></ol>
@@ -83,6 +116,15 @@
 
   <footer class="oina"><p>Erreleen egoera gailuak baieztatzen duenean bakarrik agertzen da. Ordutegiak gailuaren orduaz betetzen dira, internetik gabe ere.</p></footer>
 </div>
+
+<dialog id="jarvis-elkarrizketa" class="jarvis__elkarrizketa" aria-labelledby="jarvis-elkarrizketa-izenburua">
+  <h2 id="jarvis-elkarrizketa-izenburua">¿Lo hago?</h2>
+  <p id="jarvis-elkarrizketa-testua" class="jarvis__elkarrizketa-testua"></p>
+  <div class="jarvis__elkarrizketa-botoiak">
+    <button id="jarvis-ez" type="button" class="botoia botoia--isila">No, déjalo</button>
+    <button id="jarvis-bai" type="button" class="botoia">Sí, hazlo</button>
+  </div>
+</dialog>
 
 <template id="rele-txantiloia">
   <article class="rele">

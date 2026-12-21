@@ -61,14 +61,18 @@ export function leihoZatiak(leihoak, { tenp = null, gaituta = true } = {}) {
 export const EGUN_LABURDURAK = ["Al", "Ar", "Az", "Og", "Ol", "Lr", "Ig"];
 export const EGUN_IZENAK = ["Astelehena", "Asteartea", "Asteazkena", "Osteguna", "Ostirala", "Larunbata", "Igandea"];
 
-/** «1111100» → «Al–Ol»; «1010100» → «Al, Az, Ol»; denak edo gabe → «egunero». */
-export function egunakTestua(egunak) {
-  if (!egunak || egunak === "1111111") return "egunero";
+/**
+ * «1111100» → «Al–Ol»; «1010100» → «Al, Az, Ol»; denak edo gabe → «egunero».
+ * testuak (aukerakoa): beste hizkuntza baterako { laburdurak: [astelehena … igandea], guztiak } (JARVIS-en elkarrizketa, gaztelaniaz);
+ * arau bera, kopiatu gabe. Gabe, euskaraz, lehen bezala.
+ */
+export function egunakTestua(egunak, { laburdurak = EGUN_LABURDURAK, guztiak = "egunero" } = {}) {
+  if (!egunak || egunak === "1111111") return guztiak;
   const aktiboak = [...egunak].map((c, i) => (c === "1" ? i : -1)).filter((i) => i >= 0);
   const jarraituak = aktiboak.length > 1 && aktiboak.every((e, i) => i === 0 || e === aktiboak[i - 1] + 1);
-  if (jarraituak && aktiboak.length > 2) return `${EGUN_LABURDURAK[aktiboak[0]]}–${EGUN_LABURDURAK[aktiboak.at(-1)]}`;
-  if (jarraituak) return `${EGUN_LABURDURAK[aktiboak[0]]}–${EGUN_LABURDURAK[aktiboak[1]]}`;
-  return aktiboak.map((i) => EGUN_LABURDURAK[i]).join(", ");
+  if (jarraituak && aktiboak.length > 2) return `${laburdurak[aktiboak[0]]}–${laburdurak[aktiboak.at(-1)]}`;
+  if (jarraituak) return `${laburdurak[aktiboak[0]]}–${laburdurak[aktiboak[1]]}`;
+  return aktiboak.map((i) => laburdurak[i]).join(", ");
 }
 
 // Txabolaren ordua (Europe/Madrid): ordutegiak hor betetzen dira. Mugikorrak beste ordu-zona bat izan dezake (bidaian).

@@ -6,7 +6,7 @@ import {
   GAIA_EGOERA, GAIA_KONEKTATUTA, GAIA_ERREGISTROA, GAIA_ERANTZUNA, AGINDU_AURREKARIA, AGINDU_TARTE_MAX,
   egoeraIrakurri, erregistroaIrakurri, erantzunaIrakurri, egoeraFreskoa, releErakusteko,
   ordutegiaBalidatu, releAgindua, ordutegiAgindua, zainDaudenakEguneratu, saioaBalidatu,
-  TENPORIZADORE_MIN_S, TENPORIZADORE_MAX_S,
+  TENPORIZADORE_MIN_S, TENPORIZADORE_MAX_S, releAldaketaBaimenduta, ordutegiAldaketaBaimenduta,
 } from "./logika.mjs";
 import { BROKER_URL, konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu } from "./sarea.mjs";
 import {
@@ -15,6 +15,7 @@ import {
   iraupenaTestua, duelaTestua, zenbakiaTestua,
   gertaeraTestua, ERANTZUN_TESTUAK,
 } from "./aurkezpena.mjs";
+import { jarvisHasi } from "./jarvis-pantaila.js";
 
 const ARRAKASTA_MEZUA_MS = 5000; // «Ordutegia gordeta» bezalako mezuak zenbat irauten duten
 
@@ -202,16 +203,19 @@ function bidalketaErrorea(err) {
     : "Ezin izan da bidali: konexiorik ez. Saiatu berriro.";
 }
 
+// Aginduak bidaltzen dituzten bi funtzioak (releAldatu eta ordutegiaBidali) baimen-funtzioetatik pasatzen dira:
+// interruptoreak, editoreak eta JARVIS-ek berdin.
+// Baimenak behar duena (logika.mjs: ikuspegia). Marrazketak segundoro eguneratzen du «freskoa»: hemen berriz kalkulatzen da.
+function ikuspegia() {
+  const freskoa = app.egoera ? egoeraFreskoa(app.egoera, app.egoeraAtxikia, app.egoeraJasoa_ms, Date.now()) : false;
+  return { egoera: app.egoera, erregistroa: app.erregistroa, freskoa, linean: gailuaLinean(), zainak: app.zainak };
+}
+
 // iraupena_s > 0: tenporizadorea (egoera hori denbora horretan, gero aurrekora). 0: agindu arrunta (tenporizadorea bertan behera).
+// → true brokerrak agindua onartu badu; false bestela (arrazoia txartelean).
 async function releAldatu(releId, piztu, iraupena_s = 0) {
-  // Marrazketak etengailua itxi aurretik (segundoro) egoera zahartu bada ere, ez da ezer bidaltzen
-  const freskoa = app.egoera && egoeraFreskoa(app.egoera, app.egoeraAtxikia, app.egoeraJasoa_ms, Date.now());
-  const erakutsi = freskoa ? releErakusteko(app.egoera, true, gailuaLinean(), releId) : "ezezaguna";
-  // Ordurik gabe gailuak «piztu» bakarrik onartzen du, tenporizadorerik gabe (firmwarea, H1)
-  const ordurikGabeBaztertua = app.egoera.ordua_s === null && !(piztu && iraupena_s === 0);
-  if (erakutsi === "ezezaguna" || ordurikGabeBaztertua ||
-      app.zainak.some((z) => z.releId === releId && !z.ordutegia)) { marraztu(); return; }
-  const lehengoa = app.egoera?.releak.find((r) => r.id === releId)?.tenporizadorea?.amaiera_s ?? null;
+  if (!releAldaketaBaimenduta(ikuspegia(), releId, piztu, iraupena_s).ok) { marraztu(); return false; }
+  const lehengoa = app.egoera.releak.find((r) => r.id === releId)?.tenporizadorea?.amaiera_s ?? null;
   const zaina = { releId, bidalita_ms: Date.now(), piztu, ...(iraupena_s > 0 ? { iraupena_s, aurreko_amaiera_s: lehengoa } : {}) };
   let agindua;
   try {
@@ -219,61 +223,78 @@ async function releAldatu(releId, piztu, iraupena_s = 0) {
   } catch (e) {
     app.mezuak.set(releId, { mota: "errorea", testua: `Errele honen izena ez da zuzena (${e.message}).` });
     marraztu();
-    return;
+    return false;
   }
   app.zainak.push(zaina);
   app.mezuak.delete(releId);
   marraztu();
   try {
     await argitaratu(app.bezeroa, agindua);
+    return true;
   } catch (err) {
-    if (!app.zainak.includes(zaina)) return; // bitartean baieztatu edo agortu da
+    if (!app.zainak.includes(zaina)) return false; // bitartean baieztatu edo agortu da
     app.zainak = app.zainak.filter((z) => z !== zaina);
     app.mezuak.set(releId, { mota: "errorea", testua: bidalketaErrorea(err) });
     marraztu();
+    return false;
   }
 }
 
+// Editoreak ordutegi-agindua bidaltzeko ezin duenean, editoreko mezua
+const ORDUTEGI_ARRAZOIAK = {
+  ezezaguna: "Gailua ez dago linean edo datuak zaharrak dira: ordutegia ez litzaioke iritsiko.",
+  rele_ezezaguna: "Gailuak ez du errele hori.",
+  zain: "Ordutegi bat gordetzen ari da oraindik: itxaron baieztapenera.",
+  ordurik_ez: ERANTZUN_TESTUAK.ordurik_ez,
+};
+
+// Editorearen DOMik gabeko zatia: ordutegia normalizatu, balidatu, baimena eskatu eta bidali.
+// → true brokerrak agindua onartu badu; false bestela (arrazoia app.editoreMezuak-en).
+async function ordutegiaBidali(releId, ordutegia) {
+  const tarteMax = Math.min(app.egoera?.tarte_max ?? AGINDU_TARTE_MAX, AGINDU_TARTE_MAX);
+  const akatsa = (testua) => { app.editoreMezuak.set(releId, { mota: "errorea", testua }); marraztu(); return false; };
+  // Pizteko orduaren arabera ordenatuta bidaltzen da: gailuak ordena berean itzultzen du eta baieztapenak hala konparatzen du.
+  const normalizatua = ordutegia?.mota === "argia"
+    ? { gaituta: ordutegia.gaituta, mota: "argia", tarteak: [], argi_orduak: ordutegia.argi_orduak }
+    : {
+      gaituta: ordutegia?.gaituta, mota: "franjak",
+      tarteak: Array.isArray(ordutegia?.tarteak)
+        ? [...ordutegia.tarteak].map((x) => ({ ...x })).sort((a, b) => String(a.piztu).localeCompare(String(b.piztu)))
+        : ordutegia?.tarteak,
+    };
+  const balidazioa = ordutegiaBalidatu(normalizatua, tarteMax);
+  if (!balidazioa.ok) return akatsa(balidazioa.errorea);
+  const baimena = ordutegiAldaketaBaimenduta(ikuspegia(), releId);
+  if (!baimena.ok) return akatsa(ORDUTEGI_ARRAZOIAK[baimena.arrazoia]);
+  const zaina = { releId, bidalita_ms: Date.now(), ordutegia: normalizatua };
+  const agindua = ordutegiAgindua(releId, normalizatua, zaina.bidalita_ms);
+  if (agindua.ok === false) return akatsa(agindua.errorea);
+  app.zainak.push(zaina);
+  app.editoreMezuak.delete(releId);
+  marraztu();
+  try {
+    await argitaratu(app.bezeroa, agindua);
+    return true;
+  } catch (err) {
+    if (!app.zainak.includes(zaina)) return false;
+    app.zainak = app.zainak.filter((z) => z !== zaina);
+    return akatsa(bidalketaErrorea(err));
+  }
+}
+
+// Editorea: zirriborroa ordutegi bihurtu, akatsak tartearen ondoan erakutsi eta ordutegiaBidali-ri eman.
 async function ordutegiaGorde(t) {
   const tarteMax = Math.min(app.egoera?.tarte_max ?? AGINDU_TARTE_MAX, AGINDU_TARTE_MAX);
   editoreErroreakGarbitu(t);
   const zirriborroa = t.zirriborroa;
-  // Pizteko orduaren arabera ordenatuta bidaltzen da: gailuak ordena berean itzultzen du eta baieztapenak hala konparatzen du.
   const ordutegia = zirriborroa.mota === "argia"
     ? { gaituta: zirriborroa.gaituta, mota: "argia", tarteak: [], argi_orduak: zirriborroa.argi_orduak }
-    : {
-      gaituta: zirriborroa.gaituta, mota: "franjak",
-      tarteak: [...zirriborroa.tarteak].map((x) => ({ ...x })).sort((a, b) => a.piztu.localeCompare(b.piztu)),
-    };
-  // Argi orduetan bidaliko dena balidatzen da: zirriborroak franjak gordetzen ditu (Franjak-era itzultzeko), baina ez dira
-  // bidaltzen. Franjetan zirriborroa bera, ordenatu gabe: errorearen indizea editoreko lerroarena da.
-  const balidazioa = ordutegiaBalidatu(zirriborroa.mota === "argia" ? ordutegia : zirriborroa, tarteMax);
+    : { gaituta: zirriborroa.gaituta, mota: "franjak", tarteak: zirriborroa.tarteak.map((x) => ({ ...x })) };
+  // Franjetan zirriborroa bera, ordenatu gabe: errorearen indizea editoreko lerroarena da (zirriborroak
+  // argian franjak gordetzen ditu Franjak-era itzultzeko, baina ez dira bidaltzen).
+  const balidazioa = ordutegiaBalidatu(ordutegia, tarteMax);
   if (!balidazioa.ok) { editoreErroreaErakutsi(t, balidazioa); return; }
-  if (app.egoera?.ordua_s === null) {
-    app.editoreMezuak.set(t.id, { mota: "errorea", testua: ERANTZUN_TESTUAK.ordurik_ez });
-    marraztu();
-    return;
-  }
-  if (!gailuaLinean()) {
-    app.editoreMezuak.set(t.id, { mota: "errorea", testua: "Gailua ez dago linean: ordutegia ez litzaioke iritsiko." });
-    marraztu();
-    return;
-  }
-  const zaina = { releId: t.id, bidalita_ms: Date.now(), ordutegia };
-  const agindua = ordutegiAgindua(t.id, ordutegia, zaina.bidalita_ms);
-  if (agindua.ok === false) { editoreErroreaErakutsi(t, agindua); return; }
-  app.zainak = app.zainak.filter((z) => !(z.releId === t.id && z.ordutegia));
-  app.zainak.push(zaina);
-  app.editoreMezuak.delete(t.id);
-  marraztu();
-  try {
-    await argitaratu(app.bezeroa, agindua);
-  } catch (err) {
-    if (!app.zainak.includes(zaina)) return;
-    app.zainak = app.zainak.filter((z) => z !== zaina);
-    app.editoreMezuak.set(t.id, { mota: "errorea", testua: bidalketaErrorea(err) });
-    marraztu();
-  }
+  await ordutegiaBidali(t.id, ordutegia);
 }
 
 // ---------------------------------------------------------------------------
@@ -383,6 +404,7 @@ function marraztu() {
   releakMarraztu(egoera, freskoa, linean, ezDakiguLaburra, orain);
   sentsoreakMarraztu(egoera, freskoa);
   gertaerakMarraztu(egoera);
+  jarvis.eguneratu();
 }
 
 // Egoeraren adina segundotan: zuzenean iritsi bada, jaso zenetik; atxikia bada (konektatzean brokerrak gordeta
@@ -893,6 +915,9 @@ function gertaerakMarraztu(egoera) {
 // ---------------------------------------------------------------------------
 // Abiaraztea
 // ---------------------------------------------------------------------------
+
+// JARVIS-ek ikuspegia irakurtzen du eta aginduak goiko bi funtzioetatik bakarrik bidaltzen ditu (baimenak barne).
+const jarvis = jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali });
 
 // Segundoro: zain dauden aginduak agortu, «duela X» eguneratu eta «orain» marra mugitu.
 setInterval(() => {

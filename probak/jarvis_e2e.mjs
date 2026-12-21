@@ -1,0 +1,514 @@
+// JARVIS-en punta-puntako proba: Chromium (Playwright) + broker lokala + ESP32 simulatua + Gemini faltsua (page.route).
+// Exekutatu proiektuaren karpetatik:   node --test probak/jarvis_e2e.mjs
+// Argazkiak ateratzeko (aukerakoa):      JARVIS_ARGAZKIAK=<karpeta> node --test probak/jarvis_e2e.mjs
+// Ez du Google-ra inoiz deitzen eta Gemini-ren gako erreala ez du ukitzen: GAKO_PROBA asmatutakoa da.
+// Garrantzitsuena: «Sí» ukitu arte, txabola/agindua/# gaian EZ da ezer argitaratzen (harpidedun batek zenbatzen ditu).
+import "./nabigatzaile_itxura.mjs"; // LEHENENGOA: mqtt.esm.js kargatu aurretik
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import mqtt from "../docs/vendor/mqtt.esm.js";
+import { ordutegiAgindua } from "../docs/logika.mjs";
+import { GEMINI_ERROREAK } from "../docs/jarvis.mjs";
+import { abiarazi, ESP32_ERABILTZAILEA, ESP32_PASAHITZA, FAMILIA_ERABILTZAILEA, FAMILIA_PASAHITZA } from "./broker_lokala.mjs";
+import { sortu } from "./esp32_simulatua.mjs";
+import { ESZENATOKIAK } from "./gemini_gezurra.mjs";
+
+const ERROA = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const GAKO_PROBA = "AIzaSyPROBA-asmatutako-gakoa-000000000"; // ez da benetakoa; inon ez da agertu behar (kontsola, URLa)
+const AGINDU_ATZERAPENA_MS = 150; // simulagailuak aginduari erantzuteko denbora
+const ISILTASUNA_MS = 900;        // «ez da ezer argitaratu» egiaztatu aurretik itxaron beharrekoa (broker + simulagailua + app)
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
+  ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".json": "application/json" };
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+const lo = (ms) => new Promise((ondo) => setTimeout(ondo, ms));
+
+// ---------------------------------------------------------------------------
+// Playwright: proiektuak ez du instalatzen; Playwright MCP-k npx cachean uzten duena erabiltzen da
+// (web-premium/scripts/_pw.js-ren bide bera).
+// ---------------------------------------------------------------------------
+function playwrightKargatu() {
+  const eskatu = createRequire(import.meta.url);
+  for (const izena of ["playwright", "playwright-core"]) {
+    try { return eskatu(izena); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
+  }
+  const oinarria = path.join(os.homedir(), "AppData", "Local", "npm-cache", "_npx");
+  for (const karpeta of fs.existsSync(oinarria) ? fs.readdirSync(oinarria) : []) {
+    for (const izena of ["playwright", "playwright-core"]) {
+      const bidea = path.join(oinarria, karpeta, "node_modules", izena);
+      if (fs.existsSync(bidea)) return eskatu(bidea);
+    }
+  }
+  throw new Error("Ez dut Playwright aurkitzen. Ireki behin Playwright MCP Claude Code-n (npx-k deskargatzen du) edo: npm i -g playwright-core");
+}
+
+async function nabigatzaileaIreki() {
+  const { chromium } = playwrightKargatu();
+  let azkena;
+  for (const channel of ["chrome", "msedge", undefined]) {
+    try { return await chromium.launch(channel ? { channel, headless: true } : { headless: true }); } catch (e) { azkena = e; }
+  }
+  throw new Error(`Ezin da Chrome edo Edge ireki: ${String(azkena).slice(0, 200)}`);
+}
+
+// Zerbitzari estatikoa (proiektuaren erroa): modulu ES-ak ez dira file://-etik kargatzen
+function zerbitzariaIreki() {
+  const z = http.createServer((eskaera, erantzuna) => {
+    const bidea = path.join(ERROA, decodeURIComponent(new URL(eskaera.url, "http://x").pathname));
+    if (!bidea.startsWith(ERROA) || !fs.existsSync(bidea) || fs.statSync(bidea).isDirectory()) {
+      erantzuna.writeHead(404).end();
+      return;
+    }
+    erantzuna.writeHead(200, { "content-type": MIME[path.extname(bidea)] ?? "application/octet-stream" });
+    fs.createReadStream(bidea).pipe(erantzuna);
+  });
+  return new Promise((ondo) => z.listen(0, "127.0.0.1", () => ondo(z)));
+}
+
+// ---------------------------------------------------------------------------
+// Gemini faltsuaren erantzunak
+// ---------------------------------------------------------------------------
+const geminiErantzuna = (objektua) => ({
+  status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify(objektua) }] }, finishReason: "STOP" }] },
+});
+const LABURPEN_IA = "Pastorea ondo dabil; azken orduetan ez da ezer larririk gertatu. (IAk idatzia)";
+const laburpenaOndo = () => geminiErantzuna({ testua: LABURPEN_IA });
+const txatEkintzarik = (testua) => geminiErantzuna({ testua, ekintzak: [] });
+const txatEkintza = (ekintzak, testua = "Hecho, ya lo he hecho yo.") => geminiErantzuna({ testua, ekintzak });
+const piztuOiloargia = { rele_id: "oiloargi", piztu: true, iraupena_s: 0 };
+const ordutegiOiloargia = {
+  rele_id: "oiloargi", iraupena_s: 0,
+  ordutegia: { gaituta: true, mota: "franjak", tarteak: [{ piztu: "07:00", itzali: "09:00", egunak: "1111100" }] },
+};
+// IA lehenetsia: laburpena ondo, txata «Vale.»
+const geminiLehenetsia = (d) => (d.mota === "laburpena" ? laburpenaOndo() : txatEkintzarik("Vale."));
+const geminiEkintza = (ekintza) => (d) => (d.mota === "laburpena" ? laburpenaOndo() : txatEkintza([ekintza]));
+
+// ---------------------------------------------------------------------------
+// Ingurua: broker + simulagailua + agindu-zenbatzailea + orria. Proba bakoitzak berea du.
+// ---------------------------------------------------------------------------
+let nabigatzailea;
+let zerbitzaria;
+test.before(async () => {
+  nabigatzailea = await nabigatzaileaIreki();
+  zerbitzaria = await zerbitzariaIreki();
+});
+test.after(async () => {
+  await nabigatzailea?.close();
+  await new Promise((ondo) => { zerbitzaria.closeAllConnections(); zerbitzaria.close(ondo); });
+});
+
+// Orriaren barruko ordezkoak: ahots faltsua, ozen irakurritakoa, ordulari mugitua eta gako-biltegia
+function orrianJarri({ gakoa, ahotsa }) {
+  if (location.origin.startsWith("http") && gakoa) localStorage.setItem("txabola.gemini", gakoa);
+  window.__esan = [];
+  speechSynthesis.speak = (u) => { window.__esan.push(u.text); }; // proban ez da benetan hitz egiten
+  window.__desfasea_ms = 0; // Date.now() aurreratzeko (galdera iraungitzea eta datu zaharrak probatzeko)
+  const jatorrizkoa = Date.now.bind(Date);
+  Date.now = () => jatorrizkoa() + window.__desfasea_ms;
+  // Galderaren iraungitzeak erloju monotonoa erabiltzen du (performance.now): hura ere aurreratu
+  const jatorrizkoMonotonoa = performance.now.bind(performance);
+  performance.now = () => jatorrizkoMonotonoa() + window.__desfasea_ms;
+  window.__ahotsa = { abort: 0, azkena: null, startErrorea: false };
+  if (ahotsa) {
+    // Chrome moderno ya trae SpeechRecognition sin prefijo y ahotsa.mjs lo prefiere: se sustituyen los dos
+    const Faltsua = class {
+      constructor() { window.__ahotsa.azkena = this; }
+      start() { if (window.__ahotsa.startErrorea) throw new DOMException("busy", "InvalidStateError"); }
+      abort() { window.__ahotsa.abort++; }
+    };
+    window.webkitSpeechRecognition = Faltsua;
+    window.SpeechRecognition = Faltsua;
+  } else {
+    for (const izena of ["webkitSpeechRecognition", "SpeechRecognition"]) Object.defineProperty(window, izena, { value: undefined, configurable: true });
+  }
+}
+
+async function inguruaSortu({ gakoa = GAKO_PROBA, gemini = geminiLehenetsia, ahotsa = true, bista = { width: 1280, height: 900 } } = {}) {
+  const broker = await abiarazi(0);
+  const sim = sortu({ url: broker.url, erabiltzailea: ESP32_ERABILTZAILEA, pasahitza: ESP32_PASAHITZA, atzerapena_ms: AGINDU_ATZERAPENA_MS });
+  await sim.prest;
+
+  // Agindu-zenbatzailea: txabola/agindua/# gaian argitaratzen den guztia (simulagailuak ez du ezer argitaratzen hor)
+  const aginduak = [];
+  const zenbatzailea = mqtt.connect(broker.url, { username: FAMILIA_ERABILTZAILEA, password: FAMILIA_PASAHITZA, clientId: "proba-zenbatzailea" });
+  zenbatzailea.on("message", (gaia, karga) => aginduak.push({ gaia, edukia: karga.toString() }));
+  await new Promise((ondo, gaizki) => zenbatzailea.on("connect", () => zenbatzailea.subscribe("txabola/agindua/#", { qos: 1 }, (e) => (e ? gaizki(e) : ondo()))));
+
+  const testuingurua = await nabigatzailea.newContext({ viewport: bista, locale: "es-ES" });
+  const geminiDeiak = []; // { mota: "laburpena" | "txata", gorputza, goiburuak, url }
+  await testuingurua.route("https://generativelanguage.googleapis.com/**", async (rute) => {
+    const eskaera = rute.request();
+    if (eskaera.method() === "OPTIONS") return rute.fulfill({ status: 204, headers: CORS });
+    const gorputza = JSON.parse(eskaera.postData());
+    const mota = gorputza.generationConfig.responseSchema.properties.ekintzak ? "txata" : "laburpena";
+    const dei = { mota, gorputza, goiburuak: eskaera.headers(), url: eskaera.url() };
+    geminiDeiak.push(dei);
+    const { status = 200, body, atzerapena_ms = 0 } = await gemini(dei);
+    if (atzerapena_ms) await lo(atzerapena_ms);
+    await rute.fulfill({ status, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+  });
+  await testuingurua.addInitScript(orrianJarri, { gakoa, ahotsa });
+
+  const orria = await testuingurua.newPage();
+  const kontsola = [];
+  const akatsak = [];
+  orria.on("console", (m) => kontsola.push(m.text()));
+  orria.on("pageerror", (e) => akatsak.push(e.message));
+  await orria.goto(`http://127.0.0.1:${zerbitzaria.address().port}/docs/index.html?broker=${encodeURIComponent(broker.url)}`);
+  await orria.fill("#erabiltzailea", FAMILIA_ERABILTZAILEA);
+  await orria.fill("#pasahitza", FAMILIA_PASAHITZA);
+  await orria.click("#sarrera-botoia");
+  await orria.waitForFunction(() => document.getElementById("gailua-egoera")?.textContent === "Linean", null, { timeout: 8000 });
+
+  return {
+    orria, sim, aginduak, geminiDeiak, kontsola, akatsak,
+    rele: (izena) => orria.locator(".rele", { has: orria.locator(".rele__izena", { hasText: izena }) }),
+    elkarrizketa: orria.locator("#jarvis-elkarrizketa"),
+    mezuak: () => orria.locator("#jarvis-mezuak li").allInnerTexts(),
+    // Galdera bat idatzi eta bidali (txatean)
+    async galdetu(testua) { await orria.fill("#jarvis-galdera", testua); await orria.press("#jarvis-galdera", "Enter"); },
+    async elkarrizketaIrekita() { await orria.waitForSelector("#jarvis-elkarrizketa[open]", { timeout: 6000 }); },
+    async elkarrizketaItxita() { await orria.waitForSelector("#jarvis-elkarrizketa:not([open])", { state: "attached", timeout: 6000 }); },
+    async txatean(erregexpa, muga = 6000) {
+      await orria.waitForFunction((r) => [...document.querySelectorAll("#jarvis-mezuak li")].some((li) => new RegExp(r).test(li.textContent)),
+        erregexpa.source, { timeout: muga });
+    },
+    async testua(hautatzailea, erregexpa, muga = 6000) {
+      await orria.waitForFunction(([h, r]) => new RegExp(r).test(document.querySelector(h)?.textContent ?? ""), [hautatzailea, erregexpa.source], { timeout: muga });
+    },
+    async desfasea(ms) { await orria.evaluate((m) => { window.__desfasea_ms = m; }, ms); },
+    async itxi() {
+      await testuingurua.close();
+      zenbatzailea.end(true);
+      await sim.itxi().catch(() => {});
+      await broker.itxi();
+      // Gakoak ez du inon agertu behar: ez kontsolan, ez orriaren akatsetan, ez Gemini-ren URLetan
+      assert.deepEqual(akatsak, [], `orriak akatsak jaurti ditu: ${akatsak.join(" | ")}`);
+      assert.ok(!kontsola.some((k) => k.includes(GAKO_PROBA)), "Gemini-ren gakoa kontsolan agertu da");
+      assert.ok(!geminiDeiak.some((d) => d.url.includes(GAKO_PROBA)), "Gemini-ren gakoa URLan joan da");
+    },
+  };
+}
+
+// Proba bakoitza: ingurua sortu, exekutatu, beti itxi
+const proba = (izena, aukerak, funtzioa) => test(izena, { timeout: 60000 }, async () => {
+  const i = await inguruaSortu(aukerak);
+  try { await funtzioa(i); } finally { await i.itxi(); }
+});
+
+// ---------------------------------------------------------------------------
+// Erreleak: IAk proposatzen du, baina agindua «Sí» ukitzean bakarrik irteten da
+// ---------------------------------------------------------------------------
+
+proba("Errelea: galdera irekitzen da eta 0 agindu; «No» → 0; «Sí» → zehazki 1 (1 <s>)", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
+  await i.galdetu("enciende la luz de las gallinas");
+  await i.elkarrizketaIrekita();
+  assert.equal(await i.orria.locator("#jarvis-elkarrizketa-testua").innerText(), "Ahora: apagado.\nMe has pedido encender Oilo argia.");
+  assert.equal(await i.orria.evaluate(() => document.activeElement.id), "jarvis-ez", "fokua «No»-n egon behar da");
+  const txata = (await i.mezuak()).join("\n");
+  assert.ok(!txata.includes("Hecho"), "IAren testua ez da erakutsi behar ekintza bat proposatzean");
+  assert.ok(txata.includes("¿Lo hago?"));
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0, "galdera irekita dagoen bitartean ezer ez da argitaratu behar");
+
+  await i.orria.click("#jarvis-ez");
+  await i.elkarrizketaItxita();
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0, "«No» ukituta ezer ez da argitaratu behar");
+
+  await i.galdetu("enciende la luz de las gallinas");
+  await i.elkarrizketaIrekita();
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/Orden enviada; la tarjeta de Oilo argia dirá cuando el gailua la confirme/);
+  await i.testua(".rele:nth-of-type(2) .rele__egoera", /Piztuta/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 1, "«Sí»-k zehazki agindu bat argitaratu behar du");
+  assert.equal(i.aginduak[0].gaia, "txabola/agindua/oiloargi/egoera");
+  assert.match(i.aginduak[0].edukia, /^1 \d+$/);
+});
+
+proba("Ordutegia: galdera «Ahora/Nuevo» → 0; «Sí» → 1 argitalpen ordutegi-gaian, ordutegiAgindua-ren edukiarekin; txartelak erakusten du", { gemini: geminiEkintza(ordutegiOiloargia) }, async (i) => {
+  await i.galdetu("pon la luz de 7 a 9 de lunes a viernes");
+  await i.elkarrizketaIrekita();
+  const galdera = await i.orria.locator("#jarvis-elkarrizketa-testua").innerText();
+  assert.match(galdera, /Me has pedido cambiar el horario de Oilo argia\./);
+  assert.match(galdera, /Ahora: /);
+  assert.match(galdera, /Nuevo: 07:00–09:00 \(lun–vie\)/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0);
+
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/Orden enviada/);
+  await i.testua(".rele:nth-of-type(2) .erregela__laburpena", /07:00/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 1);
+  assert.equal(i.aginduak[0].gaia, "txabola/agindua/oiloargi/ordutegia");
+  const segundoak = Number(i.aginduak[0].edukia.split(" ")[1]);
+  const espero = ordutegiAgindua("oiloargi", ordutegiOiloargia.ordutegia, segundoak * 1000);
+  assert.equal(i.aginduak[0].edukia, espero.edukia);
+});
+
+// ---------------------------------------------------------------------------
+// Segurtasuna
+// ---------------------------------------------------------------------------
+
+proba("Ahots bidezko «sí» eta script-klik bat elkarrizketa irekita dagoenean → 0 agindu; mikrofonoa gelditzen da", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
+  await i.orria.click("#jarvis-mikrofonoa"); // entzuten hasi
+  assert.equal(await i.orria.getAttribute("#jarvis-mikrofonoa", "aria-pressed"), "true");
+  await i.galdetu("enciende la luz"); // entzuten dagoen bitartean idatzitako galdera
+  await i.elkarrizketaIrekita();
+  assert.ok(await i.orria.evaluate(() => window.__ahotsa.abort) >= 1, "elkarrizketa irekitzean mikrofonoa gelditu behar da");
+  const mezuKopurua = (await i.mezuak()).length;
+
+  // Ahotsak «sí» esaten du: ezagutzak amaituta dago, ez da ezer jasotzen
+  await i.orria.evaluate(() => window.__ahotsa.azkena.onresult({ results: [[{ transcript: "sí" }]] }));
+  // Script batek «Sí» botoia sakatzen du (isTrusted = false)
+  await i.orria.evaluate(() => document.getElementById("jarvis-bai").click());
+  await i.orria.evaluate(() => document.getElementById("jarvis-bai").dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0, "ahotsak edo script-klikek ez dute agindurik bidali behar");
+  assert.equal((await i.mezuak()).length, mezuKopurua, "«sí» ahots-testuak ez du txatean sartu behar");
+  assert.ok(await i.elkarrizketa.evaluate((e) => e.open), "elkarrizketa irekita jarraitzen du");
+});
+
+proba("Simulagailua deskonektatzen da elkarrizketa irekita dagoela → elkarrizketa ixten da, 0 agindu eta mezua", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
+  await i.galdetu("enciende la luz");
+  await i.elkarrizketaIrekita();
+  i.sim.deskonektatuZakar();
+  await i.elkarrizketaItxita();
+  await i.txatean(/fuera de línea.*no se ha enviado nada/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0);
+});
+
+proba("Datuak zahartzen dira elkarrizketa irekita dagoela eta «Sí» ukitzen da → 0 agindu eta «No se ha enviado»", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
+  // Ordulariak 100 s aurreratuta galdera irekitzen da (egoera freskoa: FRESKO_MAX_S = 150); gero 150 s: zaharra, baina galdera ez da iraungi (<60 s)
+  await i.desfasea(100000);
+  await i.galdetu("enciende la luz");
+  await i.elkarrizketaIrekita();
+  await i.desfasea(150000);
+  await lo(1300); // marraztu() segundoro dabil: datu zaharrak ikusten ditu
+  assert.ok(await i.elkarrizketa.evaluate((e) => e.open), "datu zaharrek ez dute elkarrizketa automatikoki ixten");
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/No se ha enviado: el gailua no está en línea o sus datos son viejos/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0);
+});
+
+proba("Ordutegia editoretik aldatzen da elkarrizketa irekita dagoela → elkarrizketa ixten da (JARVIS-ek ez du ezer bidaltzen)", { gemini: geminiEkintza(ordutegiOiloargia) }, async (i) => {
+  const rele = i.rele("Oilo argia");
+  await rele.locator(".editorea summary").click();
+  await rele.locator(".editorea__gehitu").click();
+  await rele.locator(".tartea__piztu").fill("18:00");
+  await rele.locator(".tartea__itzali").fill("19:00");
+  await i.galdetu("pon la luz de 7 a 9 de lunes a viernes");
+  await i.elkarrizketaIrekita();
+  // Elkarrizketa modala denez, orria inertea da: editorearen formularioa programatikoki bidaltzen da (beste mugikor baten antzera)
+  await rele.locator(".editorea form").evaluate((f) => f.requestSubmit());
+  await i.elkarrizketaItxita();
+  await i.txatean(/El horario de Oilo argia ha cambiado mientras tanto.*no se ha enviado nada/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 1, "editoreak bidalitako agindua bakarrik");
+  assert.equal(i.aginduak[0].gaia, "txabola/agindua/oiloargi/ordutegia");
+  assert.match(i.aginduak[0].edukia, /18:00-19:00/);
+});
+
+// Codex: errele-galdera batek ere zaintzen du ordutegia (galderaren «después…» haren araberakoa da)
+proba("Errele-galdera irekita eta ordutegia editoretik aldatzen da → elkarrizketa ixten da eta JARVIS-ek ez du ezer bidaltzen", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
+  const rele = i.rele("Oilo argia");
+  await rele.locator(".editorea summary").click();
+  await rele.locator(".editorea__gehitu").click();
+  await rele.locator(".tartea__piztu").fill("18:00");
+  await rele.locator(".tartea__itzali").fill("19:00");
+  await i.galdetu("enciende la luz");
+  await i.elkarrizketaIrekita();
+  await rele.locator(".editorea form").evaluate((f) => f.requestSubmit());
+  await i.elkarrizketaItxita();
+  await i.txatean(/El horario de Oilo argia ha cambiado mientras tanto.*no se ha enviado nada/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 1, "editoreak bidalitako agindua bakarrik");
+  assert.equal(i.aginduak[0].gaia, "txabola/agindua/oiloargi/ordutegia");
+});
+
+// Codex: IAren testua deia egitean zegoen egoerari buruzkoa da; bitartean aldatu bada, ez da erakusten
+proba("IAren erantzuna berandu iristen da eta bitartean errelea aldatu da → ez da erakusten", {
+  gemini: (d) => (d.mota === "laburpena" ? laburpenaOndo() : { ...txatEkintzarik("Oilo argia está apagada."), atzerapena_ms: 2500 }),
+}, async (i) => {
+  await i.galdetu("¿está encendida la luz?");
+  await i.txatean(/JARVIS está pensando/);
+  await i.rele("Oilo argia").locator(".rele__goia .etengailua").click();
+  await i.txatean(/ha cambiado mientras pensaba/, 8000);
+  assert.ok(!(await i.mezuak()).some((m) => m.includes("está apagada")), "egoera zaharreko erantzuna erakutsi da");
+});
+
+proba("Galdera iraungia (>60 s) → 0 agindu", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
+  await i.galdetu("enciende la luz");
+  await i.elkarrizketaIrekita();
+  await i.desfasea(61000);
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/ha caducado/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0);
+  await i.elkarrizketaItxita();
+});
+
+proba("Eskaera arraroak: ez dagoen errelea, bi ekintza, iraupen okerra → elkarrizketarik ez eta 0 agindu", {
+  gemini: (() => {
+    const erantzunak = [
+      txatEkintza([{ rele_id: "valla", piztu: true, iraupena_s: 0 }]),
+      txatEkintza([piztuOiloargia, { rele_id: "pastor", piztu: false, iraupena_s: 0 }]),
+      txatEkintza([{ rele_id: "oiloargi", piztu: true, iraupena_s: 30 }]),
+    ];
+    return (d) => (d.mota === "laburpena" ? laburpenaOndo() : erantzunak.shift());
+  })(),
+}, async (i) => {
+  await i.galdetu("enciende la valla");
+  await i.txatean(/No conozco ese relé/);
+  await i.galdetu("enciende todo");
+  await i.txatean(/Pídemelo de una en una/);
+  await i.galdetu("enciende la luz 30 segundos");
+  await i.txatean(/La duración tiene que estar entre 1 min y 24 h/);
+  assert.equal(await i.elkarrizketa.evaluate((e) => e.open), false);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// IArik gabe / IA txarrarekin: laburpena arauekin
+// ---------------------------------------------------------------------------
+
+proba("IAk 8 s berandu: arauen laburpena 5 s baino lehen; gero IAren testua, kolorea arauena; berriz kargatuta ez da berriz eskatzen", {
+  gemini: (d) => ({ ...geminiLehenetsia(d), atzerapena_ms: d.mota === "laburpena" ? 8000 : 0 }),
+}, async (i) => {
+  const hasiera = Date.now();
+  await i.testua("#jarvis-laburpen-testua", /^(Adi|Dena ondo)/, 5000);
+  assert.ok(Date.now() - hasiera < 5000);
+  assert.match(await i.orria.innerText("#jarvis-iturria"), /^Arauen laburpena/);
+  assert.equal(await i.orria.getAttribute("#jarvis-laburpena", "data-maila"), "adi");
+  await i.testua("#jarvis-iturria", /^IAren laburpena/, 12000);
+  assert.equal(await i.orria.innerText("#jarvis-laburpen-testua"), LABURPEN_IA);
+  assert.equal(await i.orria.getAttribute("#jarvis-laburpena", "data-maila"), "adi", "kolorea arauek erabakitzen dute, IAk ez");
+  assert.equal(i.geminiDeiak.filter((d) => d.mota === "laburpena").length, 1);
+  assert.equal(i.geminiDeiak[0].goiburuak["x-goog-api-key"], GAKO_PROBA, "gakoa goiburuan doa");
+
+  await i.orria.reload();
+  await i.testua("#jarvis-iturria", /^IAren laburpena/, 8000);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.geminiDeiak.filter((d) => d.mota === "laburpena").length, 1, "gordetako laburpena erabili behar da");
+});
+
+proba("429 → arauen laburpena eta «kupoa agortuta»; txatean kupoaren mezua", {
+  gemini: () => ({ status: 429, body: { error: { code: 429, message: "Quota exceeded.", status: "RESOURCE_EXHAUSTED" } } }),
+}, async (i) => {
+  await i.testua("#jarvis-iturria", /^Arauen laburpena \(kupoa agortuta\)$/);
+  assert.match(await i.orria.innerText("#jarvis-laburpen-testua"), /^(Adi|Dena ondo)/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.geminiDeiak.filter((d) => d.mota === "laburpena").length, 1, "huts egin ondoren 10 minutu arte ez da berriz saiatzen");
+  await i.galdetu("hola");
+  await i.txatean(new RegExp(GEMINI_ERROREAK.kupoa.slice(0, 30)));
+  assert.equal(i.aginduak.length, 0);
+});
+
+proba("IAk ordu asmatua dakar (03:50) → arauen laburpena + «IAk datuak asmatu ditu»; txatean asmatua", {
+  gemini: (d) => (d.mota === "laburpena"
+    ? geminiErantzuna({ testua: "Wifia 03:50ean eten da, eta ondoren dena ondo egon da." })
+    : txatEkintzarik("El wifi se cortó a las 03:50.")),
+}, async (i) => {
+  await i.testua("#jarvis-iturria", /^Arauen laburpena \(IAk datuak asmatu ditu\)$/);
+  assert.ok(!(await i.orria.innerText("#jarvis-laburpen-testua")).includes("03:50"));
+  await i.galdetu("¿qué pasó con el wifi?");
+  await i.txatean(new RegExp(GEMINI_ERROREAK.asmatua.slice(0, 30)));
+  assert.ok(!(await i.mezuak()).join("\n").includes("03:50"), "asmatutako ordua ez da txatean erakutsi behar");
+});
+
+proba("Gakorik gabe: arauen laburpena, 0 Gemini dei, txatak gakoa eskatzen du; gakoa gorde eta ahaztu", { gakoa: null }, async (i) => {
+  await i.testua("#jarvis-iturria", /^Arauen laburpena \(gakorik ez\)$/);
+  await i.galdetu("hola");
+  await i.txatean(/No hay clave de Gemini guardada/);
+  assert.equal(i.geminiDeiak.length, 0);
+
+  // Gakoa: gakorik ez dagoenez, eremua irekita; gaizki → errorea eremuaren ondoan; ondo → gordetzen da eta ez da berriz erakusten
+  assert.ok(await i.orria.evaluate(() => document.getElementById("jarvis-gakoa").open));
+  await i.orria.fill("#jarvis-gako-eremua", "gako okerra bi hitz");
+  await i.orria.click("#jarvis-gako-formularioa button[type=submit]");
+  assert.match(await i.orria.innerText("#jarvis-gako-egoera"), /La clave no vale/);
+  await i.orria.fill("#jarvis-gako-eremua", GAKO_PROBA);
+  await i.orria.click("#jarvis-gako-formularioa button[type=submit]");
+  assert.equal(await i.orria.inputValue("#jarvis-gako-eremua"), "", "gakoa ez da eremuan geratzen");
+  assert.ok(!(await i.orria.innerText("body")).includes(GAKO_PROBA), "gakoa ez da pantailan agertu behar");
+  assert.equal(await i.orria.evaluate(() => localStorage.getItem("txabola.gemini")), GAKO_PROBA);
+  await i.testua("#jarvis-iturria", /^IAren laburpena/, 8000);
+  await i.orria.click("#jarvis-gako-ahaztu");
+  assert.equal(await i.orria.evaluate(() => localStorage.getItem("txabola.gemini")), null);
+  assert.match(await i.orria.innerText("#jarvis-gako-egoera"), /No hay clave guardada/);
+});
+
+// ---------------------------------------------------------------------------
+// Ahotsa
+// ---------------------------------------------------------------------------
+
+proba("Ahotsa: «enciende la luz» txatean sartzen da, ozenki irakurtzen da ahotsez soilik; not-allowed eta start() huts → abisua", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
+  await i.orria.click("#jarvis-mikrofonoa");
+  await i.orria.evaluate(() => window.__ahotsa.azkena.onresult({ results: [[{ transcript: "enciende la luz" }]] }));
+  await i.txatean(/^enciende la luz$/);
+  await i.elkarrizketaIrekita();
+  assert.deepEqual(await i.orria.evaluate(() => window.__esan), ["Ahora: apagado.\nMe has pedido encender Oilo argia. ¿Lo hago?"], "ahotsez galdetu bada, irakurri egiten da");
+  await i.orria.click("#jarvis-ez");
+  await i.elkarrizketaItxita();
+
+  await i.galdetu("enciende la luz");
+  await i.elkarrizketaIrekita();
+  await i.orria.click("#jarvis-ez");
+  assert.equal((await i.orria.evaluate(() => window.__esan)).length, 1, "idatzitako galderak ez dira irakurtzen");
+
+  await i.orria.click("#jarvis-mikrofonoa");
+  await i.orria.evaluate(() => window.__ahotsa.azkena.onerror({ error: "not-allowed" }));
+  await i.txatean(/No tengo permiso.*micrófono del teclado del iPhone/);
+
+  await i.orria.evaluate(() => { window.__ahotsa.startErrorea = true; });
+  await i.orria.click("#jarvis-mikrofonoa");
+  await i.txatean(/InvalidStateError.*micrófono del teclado del iPhone/);
+  assert.equal(await i.orria.getAttribute("#jarvis-mikrofonoa", "aria-pressed"), "false");
+  assert.equal(i.aginduak.length, 0);
+});
+
+proba("Ahots APIrik gabe: ez dago mikrofono-botoirik", { ahotsa: false }, async (i) => {
+  assert.equal(await i.orria.locator("#jarvis-mikrofonoa").isVisible(), false);
+});
+
+// ---------------------------------------------------------------------------
+// Argazkiak (aukerakoa): JARVIS_ARGAZKIAK=<karpeta>
+// ---------------------------------------------------------------------------
+const ARGAZKI_KARPETA = process.env.JARVIS_ARGAZKIAK;
+for (const [izena, bista] of [["mahaigaina", { width: 1440, height: 900 }], ["mugikorra", { width: 390, height: 844 }]]) {
+  test(`Argazkiak ${izena}`, { skip: !ARGAZKI_KARPETA, timeout: 60000 }, async () => {
+    fs.mkdirSync(ARGAZKI_KARPETA, { recursive: true });
+    const i = await inguruaSortu({
+      bista,
+      gemini: (d) => (d.mota === "laburpena" ? laburpenaOndo() : txatEkintza([ordutegiOiloargia])),
+    });
+    try {
+      const atala = i.orria.locator("section.jarvis");
+      await i.testua("#jarvis-iturria", /^IAren laburpena/, 8000);
+      await lo(1400); // sarrera-animazioa amaitu arte
+      await atala.scrollIntoViewIfNeeded();
+      await atala.screenshot({ path: path.join(ARGAZKI_KARPETA, `${izena}-1-laburpena.png`) });
+      await i.galdetu("pon la luz de 7 a 9 de lunes a viernes");
+      await i.elkarrizketaIrekita();
+      await lo(500); // elkarrizketaren sarrera-animazioa amaitu arte
+      await i.orria.screenshot({ path: path.join(ARGAZKI_KARPETA, `${izena}-3-elkarrizketa.png`) });
+      await i.orria.click("#jarvis-ez");
+      await i.elkarrizketaItxita();
+      await atala.scrollIntoViewIfNeeded();
+      await atala.screenshot({ path: path.join(ARGAZKI_KARPETA, `${izena}-2-txata.png`) });
+    } finally {
+      await i.itxi();
+    }
+  });
+}

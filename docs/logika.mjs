@@ -281,7 +281,7 @@ const tarteakBerdinak = (a, b) => a.length === b.length && a.every((t, i) =>
   t.piztu === b[i].piztu && t.itzali === b[i].itzali && (t.egunak ?? EGUN_GUZTIAK) === (b[i].egunak ?? EGUN_GUZTIAK));
 
 // Ordutegi bera? mota, gaituta eta (franjak: tarteak egunekin | argia: argi_orduak)
-function ordutegiBera(egoerakoa, eskatua) {
+export function ordutegiBera(egoerakoa, eskatua) {
   const mota = eskatua.mota ?? "franjak";
   if (egoerakoa.mota !== mota || egoerakoa.gaituta !== eskatua.gaituta) return false;
   return mota === "argia"
@@ -322,6 +322,51 @@ export function zainDaudenakEguneratu(zainak, egoera, orain_ms) {
     else emaitza.zainak.push(z);
   }
   return emaitza;
+}
+
+// ---------------------------------------------------------------------------
+// Aginduen baimena: interruptoreak, ordutegi-editoreak eta JARVIS-ek funtzio hauek berak erabiltzen dituzte;
+// beraz, JARVIS-ek ezin du aplikazioak ezin duena egin. Ez dute ezer bidaltzen: ez dago DOMrik ez sarerik.
+// ---------------------------------------------------------------------------
+
+// ikuspegia = { egoera | null, freskoa, linean, zainak }. Hiru lehen egiaztapenak berdinak dira bi aginduentzat.
+// ordutegiaDa: zain dagoen agindua ordutegi-agindua den (bi motak ez dira elkar blokeatzen).
+// Itxura txarreko ikuspegia edo id-a (adib. JARVIS-etik): itxita huts egiten du, salbuespenik gabe (Codex-en berrikuspena).
+function oinarrizkoBaimena(ikuspegia, releId, ordutegiaDa) {
+  const { egoera, freskoa, linean, zainak } = ikuspegia ?? {};
+  if (!egoera || !Array.isArray(egoera.releak) || !freskoa || !linean || !Array.isArray(zainak)) return "ezezaguna";
+  // id-aren formatua ere bai: ordutegiAgindua-k salbuespena jaurtiko luke, eta ordutegiaBidali-k ez du harrapatzen
+  if (typeof releId !== "string" || !RELE_ID_FORMATUA.test(releId) || !egoera.releak.some((r) => r.id === releId)) {
+    return "rele_ezezaguna";
+  }
+  if (zainak.some((z) => z.releId === releId && Boolean(z.ordutegia) === ordutegiaDa)) return "zain";
+  return null;
+}
+
+// ordua_s osoa ez bada (null, edo undefined itxura txarreko ikuspegian), gailuak ez du ordurik
+const ordurikGabe = (egoera) => !Number.isInteger(egoera.ordua_s);
+
+/** → { ok: true } | { ok: false, arrazoia: 'ezezaguna' | 'rele_ezezaguna' | 'zain' | 'piztu' | 'iraupena' | 'ordurik_ez' } */
+export function releAldaketaBaimenduta(ikuspegia, releId, piztu, iraupena_s) {
+  const arrazoia = oinarrizkoBaimena(ikuspegia, releId, false);
+  if (arrazoia) return { ok: false, arrazoia };
+  // releAgindua-k «piztu ? 1 : 0» idazten du: "false" testuak PIZTU bidaliko luke
+  if (typeof piztu !== "boolean") return { ok: false, arrazoia: "piztu" };
+  if (iraupena_s !== 0 && !(Number.isInteger(iraupena_s) && iraupena_s >= TENPORIZADORE_MIN_S && iraupena_s <= TENPORIZADORE_MAX_S)) {
+    return { ok: false, arrazoia: "iraupena" };
+  }
+  // H1 (firmwarea, mezuak.cpp): ordurik gabe «piztu» bakarrik onartzen da, tenporizadorerik gabe
+  if (ordurikGabe(ikuspegia.egoera) && !(piztu === true && iraupena_s === 0)) return { ok: false, arrazoia: "ordurik_ez" };
+  return { ok: true };
+}
+
+/** → { ok: true } | { ok: false, arrazoia: 'ezezaguna' | 'rele_ezezaguna' | 'zain' | 'ordurik_ez' } */
+export function ordutegiAldaketaBaimenduta(ikuspegia, releId) {
+  const arrazoia = oinarrizkoBaimena(ikuspegia, releId, true);
+  if (arrazoia) return { ok: false, arrazoia };
+  // Firmwareak ordutegi guztiak baztertzen ditu ordurik gabe, «gaituta» ere (mezuak.cpp)
+  if (ordurikGabe(ikuspegia.egoera)) return { ok: false, arrazoia: "ordurik_ez" };
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------

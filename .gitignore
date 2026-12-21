@@ -7,3 +7,5 @@ probak/node_modules/
 .claude/
 # Impeccable-ren cachea (config.json bai, gordetzen da)
 hook.cache.json
+# JARVIS: Gemini-ren gakoa (ez igo inoiz)
+gemini-jarvis-clave.txt

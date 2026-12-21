@@ -158,19 +158,20 @@ button, input { font: inherit; color: inherit; }
 .sareta {
   display: grid; gap: 40px; margin-top: 28px;
   /* Mugikorrean erreleak lehenengo: aplikazioa horretarako irekitzen da */
-  grid-template-areas: "releak" "gailua" "sentsoreak" "gertaerak";
+  grid-template-areas: "releak" "gailua" "sentsoreak" "jarvis" "gertaerak";
 }
 .gailua { grid-area: gailua; }
 .releak { grid-area: releak; display: grid; gap: 20px; align-content: start; }
 .sentsoreak { grid-area: sentsoreak; }
+.jarvis { grid-area: jarvis; }
 .gertaerak { grid-area: gertaerak; }
 
 @media (min-width: 960px) {
   .panela { padding-left: 40px; padding-right: 40px; }
   .sareta {
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-    grid-template-areas: "releak gailua" "releak sentsoreak" "releak gertaerak";
-    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "releak gailua" "releak sentsoreak" "releak jarvis" "releak gertaerak";
+    grid-template-rows: auto auto auto 1fr;
     column-gap: 56px; row-gap: 40px;
   }
 }
@@ -347,17 +348,17 @@ button, input { font: inherit; color: inherit; }
 
 /* Denbora batez (tenporizadorea) */
 .tenporizadorea { border-top: 1px solid var(--marra); }
-.tenporizadorea summary {
+.tenporizadorea summary, .jarvis__gakoa summary {
   display: flex; align-items: center; justify-content: space-between;
   min-height: 52px; cursor: pointer; list-style: none; font-weight: 500; color: var(--basoa);
 }
-.tenporizadorea summary::-webkit-details-marker { display: none; }
-.tenporizadorea summary::after {
+.tenporizadorea summary::-webkit-details-marker, .jarvis__gakoa summary::-webkit-details-marker { display: none; }
+.tenporizadorea summary::after, .jarvis__gakoa summary::after {
   content: ""; width: 9px; height: 9px; margin-right: 4px;
   border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
   transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--t);
 }
-.tenporizadorea[open] summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+.tenporizadorea[open] summary::after, .jarvis__gakoa[open] summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
 .tenporizadorea__gorputza { display: grid; gap: 14px; padding: 4px 0 18px; }
 .tenp__beste-eremua { display: grid; gap: 4px; font-size: 14px; color: var(--lauso); max-width: 12rem; }
 .tenp__beste-eremua input {
@@ -426,6 +427,75 @@ button, input { font: inherit; color: inherit; }
 .editorea__ekintzak { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 4px; }
 .editorea__egoera { font-size: 15px; color: var(--lauso); }
 .editorea__egoera[data-mota="errorea"] { color: var(--herdoila); }
+
+/* ---------------------------------------------------------------------------
+   JARVIS: laburpen-txartela (euskaraz), txata (gaztelaniaz), gakoa eta «¿Lo hago?» elkarrizketa
+   --------------------------------------------------------------------------- */
+
+/* Kolorea beti arauek erabakitzen dute (data-maila), inoiz ez IAren testuak. Adi = .oharra-ren ertz bera. */
+.jarvis__laburpena {
+  margin-top: 14px; padding: 14px 16px 12px 18px;
+  background: var(--orria); border: 1px solid var(--marra); border-left: 4px solid var(--marra-iluna);
+  border-radius: 10px;
+}
+.jarvis__laburpena[data-maila="ondo"] { border-left-color: var(--basoa); }
+.jarvis__laburpena[data-maila="adi"] { border-color: rgb(154 58 34 / 0.45); border-left-color: var(--herdoila); }
+.jarvis__laburpena[data-maila="ezezaguna"] { border-left-style: dashed; }
+.jarvis__laburpen-testua { font-size: 18px; line-height: 1.5; text-wrap: pretty; }
+/* Nondik datorren irakurtzeko lerro txikia: IAk idatzi duen ala arauek */
+.jarvis__iturria { margin-top: 8px; font-family: var(--mono); font-size: 13px; line-height: 1.4; color: var(--lauso); }
+
+/* IAren laburpena iristean: testua eta iturria astiro agertzen dira (une bakarra) */
+.jarvis__laburpena[data-berria] .jarvis__laburpen-testua { animation: jarvis-sarrera 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.jarvis__laburpena[data-berria] .jarvis__iturria { animation: jarvis-sarrera 0.5s 0.15s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes jarvis-sarrera { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+
+.jarvis__txata { margin-top: 22px; }
+.jarvis__mezuak { display: grid; gap: 10px; max-height: 340px; overflow-y: auto; padding-bottom: 14px; overscroll-behavior: contain; }
+.jarvis__mezuak:empty { display: none; }
+.jarvis__mezua { max-width: 92%; font-size: 17px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.jarvis__mezua--user {
+  justify-self: end; padding: 8px 14px;
+  background: #fffdf8; border: 1px solid var(--marra-iluna); border-radius: 10px;
+}
+.jarvis__mezua--jarvis { padding-left: 12px; border-left: 2px solid var(--basoa); }
+.jarvis__mezua--sistema, .jarvis__mezua--zain { font-size: 15px; color: var(--lauso); }
+.jarvis__mezua--zain { font-style: italic; }
+
+.jarvis__formularioa { display: flex; flex-wrap: wrap; gap: 10px; }
+.jarvis__formularioa input {
+  flex: 1 1 100%; min-width: 0; min-height: 48px; padding: 10px 14px;
+  border: 1px solid var(--marra-iluna); border-radius: 10px; background: #fffdf8; font-size: 17px;
+}
+.jarvis__formularioa input:focus-visible, .jarvis__gakoa input:focus-visible { outline-offset: 1px; }
+.jarvis__formularioa .botoia { flex: 1 1 0; }
+.jarvis__mikrofonoa[aria-pressed="true"] { border-color: var(--basoa); color: var(--basoa); background: var(--orria); }
+.jarvis__ohartarazpena { margin-top: 10px; font-size: 14px; color: var(--lauso); }
+
+.jarvis__gakoa { margin-top: 14px; border-top: 1px solid var(--marra); }
+.jarvis__gakoa form { display: grid; gap: 12px; padding: 4px 0 14px; }
+.jarvis__gakoa input {
+  min-height: 48px; padding: 10px 14px; width: 100%;
+  border: 1px solid var(--marra-iluna); border-radius: 10px; background: #fffdf8; font-size: 17px;
+}
+.jarvis__gako-botoiak { display: flex; flex-wrap: wrap; gap: 10px; }
+.jarvis__gako-egoera { font-size: 15px; color: var(--lauso); }
+.jarvis__gako-egoera[data-mota="errorea"] { color: var(--herdoila); }
+
+/* «¿Lo hago?»: <dialog> natiboa; fokua «No»-n irekitzean */
+.jarvis__elkarrizketa {
+  width: min(92vw, 30rem); padding: 22px 20px 20px;
+  background: var(--orria); color: var(--tinta);
+  border: 1px solid var(--marra-iluna); border-radius: var(--erradioa);
+  box-shadow: 0 18px 50px rgb(30 42 34 / 0.28);
+}
+.jarvis__elkarrizketa[open] { animation: jarvis-sarrera 0.2s ease-out both; }
+.jarvis__elkarrizketa::backdrop { background: rgb(30 42 34 / 0.5); }
+.jarvis__elkarrizketa h2 { font-size: 26px; line-height: 1.15; font-weight: 500; font-family: var(--serifa); color: var(--tinta); letter-spacing: -0.02em; }
+.jarvis__elkarrizketa-testua { margin-top: 10px; font-size: 17px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.jarvis__elkarrizketa-botoiak { display: flex; gap: 12px; margin-top: 20px; }
+.jarvis__elkarrizketa .botoia:focus-visible { outline-offset: 3px; } /* «No»-ren fokuak ez dezala ertz bikoitza ematen */
+.jarvis__elkarrizketa-botoiak .botoia { flex: 1 1 0; min-height: 52px; font-size: 18px; }
 
 /* ---------------------------------------------------------------------------
    Sentsoreak eta gertaerak

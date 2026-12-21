@@ -105,6 +105,12 @@ test("egunen testua: egunero, tarte jarraituak eta bakanak", () => {
   assert.equal(egunakTestua("0000011"), "Lr–Ig");
   assert.equal(egunakTestua("1010100"), "Al, Az, Ol");
   assert.equal(egunakTestua("0000001"), "Ig");
+  // bigarren argumentua: arau bera beste hizkuntza batean (JARVIS, gaztelania)
+  const es = { laburdurak: ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"], guztiak: "todos los días" };
+  assert.equal(egunakTestua("1111111", es), "todos los días");
+  assert.equal(egunakTestua("1111100", es), "lun–vie");
+  assert.equal(egunakTestua("1010100", es), "lun, mié, vie");
+  assert.equal(egunakTestua("0000001", es), "dom");
 });
 
 test("laburpena v2: egunekin, argi orduekin eta gaurko leihoarekin", () => {
