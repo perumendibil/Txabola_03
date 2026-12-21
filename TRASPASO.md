@@ -25,7 +25,7 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 ## JARVIS (asistente IA en la app), en curso desde el 2026-12-21
 
-Plan aprobado: `PLAN-jarvis.md` (en la raíz, no en `docs/`). Nada publicado ni commiteado todavía.
+Plan aprobado: `PLAN-jarvis.md` (en la raíz, no en `docs/`). **Commit `1b2d2b4` y publicado el 2026-12-21** (GitHub Pages sirve `txabola-5`, comprobado con `curl`).
 
 | Pieza | Estado | Comprobado con |
 |---|---|---|
@@ -42,7 +42,7 @@ Plan aprobado: `PLAN-jarvis.md` (en la raíz, no en `docs/`). Nada publicado ni 
 
 Suite de Node (7 archivos): 199 de 199. Punta a punta: 16 de 16.
 
-**Siguiente (necesita al usuario):** 1) commit en una rama (no hay nada commiteado); 2) publicar (merge a `main` → GitHub Pages; `BERTSIOA` ya es `txabola-5`); 3) en el iPhone: pegar la clave en «Clave de Gemini», probar voz (C3) y órdenes primero con la **Oilo argia** (relé y horario; mirar qué hace el gailua con un horario nuevo estando fuera de franja); después el Pastorea, **con alguien delante de la valla**; 4) apuntarlo aquí.
+**Siguiente (necesita al usuario):** en el iPhone: pegar la clave en «Clave de Gemini», probar voz (C3) y órdenes primero con la **Oilo argia** (relé y horario; mirar qué hace el gailua con un horario nuevo estando fuera de franja); después el Pastorea, **con alguien delante de la valla**; 4) apuntarlo aquí.
 
 ## Qué funciona, y cómo se comprobó
 
