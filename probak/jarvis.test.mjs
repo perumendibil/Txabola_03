@@ -601,3 +601,11 @@ test("testuinguruaSortu: el temporizador lleva lo que le queda, calculado por c�
   const iku3 = piztuta(ikuspegia(), "oiloargi", true, { tenporizadorea: { amaiera_s: ORAIN_S - 5, piztuta: true, ondoren: false } });
   assert.equal(testuinguruaSortu(iku3, [], null, ORAIN_MS).releak[1].tenporizadorea.queda, null);
 });
+
+// iPhone-ko proba: ez zekien Pastorea itzaltzean beti abisua iristen dela (firmwarea, H2)
+test("txatEskaera: el manual incluye los avisos al móvil que manda el ESP32", () => {
+  const testua = txatEskaera({}, [], "¿me avisa si se apaga el pastor?").systemInstruction.parts[0].text;
+  assert.match(testua, /AVISOS AL MÓVIL/);
+  assert.match(testua, /Pastorea: un aviso CADA VEZ que se apaga/);
+  assert.match(testua, /La luz de las gallinas no manda avisos/);
+});

@@ -259,6 +259,15 @@ CÓMO ES LA INSTALACIÓN (úsalo para explicar; no son datos de hoy):
 - Tras un corte de corriente, hasta que recupera la hora por internet, el ESP32 solo acepta encender sin temporizador y rechaza los horarios.
 - Se conecta por wifi a un servidor MQTT en internet; por ahí van la app y los avisos al móvil. Si deja de dar señal, llega un aviso.
 - Guarda un registro de los últimos 30 eventos. Si hay muchos cortes, los más antiguos se pierden: por eso el registro puede empezar hoy mismo.
+- AVISOS AL MÓVIL: los manda el propio ESP32 (por ntfy), no tú; tú no puedes mandar avisos ni cambiarlos.
+  - Pastorea: un aviso CADA VEZ que se apaga, por el motivo que sea («Pastorea itzalita»).
+  - Si un temporizador tiene el Pastorea apagado y al acabar va a volver a encenderse: un aviso unos 5 minutos antes, con la hora, y otro cuando vuelve a encenderse («Pastorea berriz piztuta»).
+  - Cada vez que el ESP32 se reinicia: un aviso con el motivo y cómo han quedado los relés.
+  - Si la conexión ha estado caída más de 30 minutos: un aviso cuando vuelve.
+  - También avisa de un error de memoria y de un relé puesto en su estado por defecto.
+  - Si el ESP32 deja de dar señal del todo, avisa otro servicio aparte (healthchecks.io).
+  - La luz de las gallinas no manda avisos al encenderse ni al apagarse.
+  - Sin internet, los avisos esperan y salen al volver la conexión; si el ESP32 se queda sin corriente antes, se pierden.
 - Señal wifi (sensor "wifi", en dBm): por encima de -67 es buena; entre -67 y -80, regular; por debajo de -80, mala, y entonces son normales los cortes de wifi y del servidor.
 
 CLAVES DEL JSON (están en euskera; tú escribe siempre en castellano y no copies palabras en euskera, salvo los nombres Pastorea y Oilo argia):
