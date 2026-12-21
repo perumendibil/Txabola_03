@@ -54,9 +54,12 @@ function leihokoGertaerak(gertaerak, orain_ms) {
   // Berrabiarazi ondoren ordurik gabeko gertaerak daude: ordudun azken gertaera zaharraren ondoren badaude, leihoan sartzen dira.
   const azkenZaharra = guztiak.reduce((ind, g, i) => (ordua_s(g) !== null && ordua_s(g) < ebaki_s ? i : ind), -1);
   const barruan = guztiak.filter((g, i) => (ordua_s(g) !== null ? ordua_s(g) >= ebaki_s : i > azkenZaharra));
-  const zaharrena_s = guztiak.length ? ordua_s(guztiak[0]) : null;
-  const osoa = !(guztiak.length >= ERREGISTRO_LUZERA && zaharrena_s !== null && zaharrena_s > ebaki_s);
-  return { barruan, osoa, noiztik_s: osoa ? (zenbakia(orain_ms) ? ebaki_s : null) : zaharrena_s };
+  // Eraztuna beteta eta zaharrenak ordurik ez badu, ordudun lehenengoa hartzen da (ordurik gabekoak lehenagokoak dira);
+  // bat ere ez badago, ezin da jakin 24 h osorik dauden: «osoa» ez (Codex)
+  const lehenOrduduna = guztiak.find((g) => ordua_s(g) !== null);
+  const hasiera_s = lehenOrduduna ? ordua_s(lehenOrduduna) : null;
+  const osoa = !(guztiak.length >= ERREGISTRO_LUZERA && (hasiera_s === null || hasiera_s > ebaki_s));
+  return { barruan, osoa, noiztik_s: osoa ? (zenbakia(orain_ms) ? ebaki_s : null) : hasiera_s };
 }
 
 /**
@@ -130,7 +133,11 @@ export function gertaerakLaburtu(gertaerak, ikuspegia, orain_ms) {
     : egoeraEzezaguna
       ? `Gailuaren egoeraren zain.${infoak.length ? ` ${zerrenda(infoak)}.` : ""}`
       : `Dena ondo.${infoak.length ? ` ${zerrenda(infoak)}.` : ` Azken ${orduak} orduetan ez da gertaera nabarmenik izan.`}`;
-  if (!osoa) testua += ` Erregistroak ${ordua(noiztik_s)} ordutik aurrerako datuak bakarrik ditu.`;
+  if (!osoa) {
+    testua += noiztik_s === null
+      ? " Erregistroaren hasierak ez du ordurik." // ordurik gabe ez da «??:??» edo 1970eko ordu bat asmatzen
+      : ` Erregistroak ${ordua(noiztik_s)} ordutik aurrerako datuak bakarrik ditu.`;
+  }
 
   return { maila: adiak.length ? "adi" : egoeraEzezaguna ? "ezezaguna" : "ondo", puntuak, noiztik_s, osoa, testua };
 }

@@ -345,7 +345,7 @@ test("testuinguruaSortu: egoera.json eta erregistroa.json errealekin, eremu guzt
   const orain = egoeraJson.ordua_s * 1000;
   const lab = gertaerakLaburtu(erregistroa, iku, orain);
   const t = testuinguruaSortu(iku, erregistroa, lab, orain);
-  assert.deepEqual(t.gailua, { linean: true, datu_freskoak: true, ordua_du: true });
+  assert.deepEqual(t.gailua, { linean: true, datu_freskoak: true, ordua_du: true, biltegi_errorea: false });
   assert.match(t.ordua, /^\d{4}-\d\d-\d\d \d\d:\d\d \(\w+\), hora de la cuadra/);
   assert.deepEqual(t.releak.map((r) => r.id), ["pastor", "oiloargi"]);
   assert.equal(t.releak[0].izena, "Pastorea");
@@ -354,9 +354,14 @@ test("testuinguruaSortu: egoera.json eta erregistroa.json errealekin, eremu guzt
   assert.deepEqual(t.releak[0].tenporizadorea.ondoren, true);
   assert.match(t.releak[0].tenporizadorea.amaiera, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
   assert.deepEqual(t.releak[1].ordutegia, { gaituta: true, mota: "argia", argi_orduak: "15:00" });
-  assert.ok(t.gertaerak.length > 0 && t.gertaerak.every((g) => "ordua" in g && "mota" in g && "xehetasuna" in g));
+  assert.ok(t.gertaerak.length > 0 && t.gertaerak.every((g) => "ordua" in g && typeof g.que === "string"));
+  // Gertaerak gaztelaniaz, kodeak idatzita: IAri euskarazko testurik ez
+  assert.ok(t.gertaerak.some((g) => /^(corte de wifi|reinicio del ESP32|el ESP32 obtuvo la hora)/.test(g.que)), JSON.stringify(t.gertaerak));
+  assert.deepEqual(t.sentsoreak, [{ id: "wifi", balioa: -78, unitatea: "dBm" }]);
+  assert.equal(t.erregistroa.gehienez_gertaerak, 30);
+  assert.match(t.atencion, /^(todo bien|hay cosas que mirar|sin datos suficientes)$/);
   assert.equal(t.puntuak.length, lab.puntuak.length);
-  assert.deepEqual(Object.keys(t).sort(), ["gailua", "gertaerak", "ordua", "puntuak", "releak"]);
+  assert.deepEqual(Object.keys(t).sort(), ["atencion", "erregistroa", "gailua", "gertaerak", "ordua", "puntuak", "releak", "sentsoreak"]);
 });
 
 test("testuinguruaSortu: la sesión y las contraseñas no salen aunque estén metidas (ikuspegia, egoera, relé, laburpena)", () => {
@@ -384,14 +389,14 @@ test("testuinguruaSortu: entradas raras no lanzan; orain_ms que no es número s�
     assert.deepEqual(t.gertaerak, []);
   }
   const sinEstado = testuinguruaSortu(null, null, null, ORAIN_MS);
-  assert.deepEqual(sinEstado.gailua, { linean: false, datu_freskoak: false, ordua_du: false });
+  assert.deepEqual(sinEstado.gailua, { linean: false, datu_freskoak: false, ordua_du: false, biltegi_errorea: false });
   assert.throws(() => testuinguruaSortu(ikuspegia(), [], null, NaN), RangeError);
 });
 
 test("testuinguruaSortu: solo los eventos de las últimas 24 h (y los sin hora)", () => {
   const g = (mota, ordua_s) => ({ ordua_s, abiaraztea: 1, piztuta_s: 0, mota, xehetasuna: 0, iraupena_s: 0 });
   const t = testuinguruaSortu(ikuspegia(), [g("vieja", ORAIN_S - 90000), g("justa", ORAIN_S - 86400), g("sin_hora", null), g("reciente", ORAIN_S - 5)], null, ORAIN_MS);
-  assert.deepEqual(t.gertaerak.map((x) => x.mota), ["justa", "sin_hora", "reciente"]);
+  assert.deepEqual(t.gertaerak.map((x) => x.que), ["evento desconocido (justa)", "evento desconocido (sin_hora)", "evento desconocido (reciente)"]);
   assert.equal(t.gertaerak[1].ordua, null);
 });
 
@@ -451,7 +456,11 @@ test("txatEskaera: castellano, esquema con ekintzak y ordutegia, opcionales fuer
   assert.match(g.systemInstruction.parts[0].text, /CASTELLANO/);
   assert.match(g.systemInstruction.parts[0].text, /No digas nunca que has hecho algo/);
   assert.match(g.systemInstruction.parts[0].text, /horario ENTERO/);
-  assert.ok(g.systemInstruction.parts[0].text.includes(JSON.stringify(t)));
+  // Txatak ez ditu arauen puntuak jasotzen (euskaraz daude); gainerako datu guztiak bai
+  const { puntuak, ...txatekoa } = t;
+  assert.ok(g.systemInstruction.parts[0].text.includes(JSON.stringify(txatekoa)));
+  assert.ok(!g.systemInstruction.parts[0].text.includes('"puntuak"'));
+  assert.match(g.systemInstruction.parts[0].text, /QUIÉN ERES Y QUÉ PUEDES HACER/);
   assert.deepEqual(g.contents.map((c) => c.role), ["user", "model", "user"]);
   assert.equal(g.contents.at(-1).parts[0].text, "¿Está encendida la luz?");
   const e = g.generationConfig.responseSchema;
@@ -530,4 +539,25 @@ test("seguridad: horario activado sin franjas no lleva el «Ojo» (no apaga nada
   if (e.mota === "galdera") assert.doesNotMatch(e.galdera, /Ojo/);
   const conFranjas = ekintza({ rele_id: "pastor", ordutegia: ordutegia([{ piztu: "06:00", itzali: "22:00" }]) });
   assert.match(conFranjas.galdera, /Ojo: con este horario Pastorea se apagará fuera de esas horas/);
+});
+
+// iPhone-ko proba (2026-12-21): eguneko zatia kodeak kalkulatzen du, IAk ez
+test("testuinguruaSortu: cada evento lleva su momento («hoy, mediodía»), calculado en la hora de la cuadra", () => {
+  const g = (ordua_s) => ({ ordua_s, abiaraztea: 1, piztuta_s: 0, mota: "wifi_etena", xehetasuna: 0, iraupena_s: 60 });
+  const t = testuinguruaSortu(ikuspegia(), [
+    g(Date.UTC(2026, 11, 20, 22, 0) / 1000), // atzo 23:00 Madrilen
+    g(Date.UTC(2026, 11, 21, 4, 0) / 1000),  // gaur 05:00
+    g(Date.UTC(2026, 11, 21, 11, 30) / 1000), // gaur 12:30
+    g(null),
+  ], null, ORAIN_MS);
+  assert.deepEqual(t.gertaerak.map((x) => x.momento), ["ayer, noche", "hoy, madrugada", "hoy, mediodía", null]);
+  assert.equal(t.gertaerak[0].que, "corte de wifi (1 min)");
+});
+
+// Codex: «ayer» egutegiko eguna da, ez 24 h lehenago (udaberriko ordu-aldaketa, 2026-03-29)
+test("testuinguruaSortu: «ayer» bien en la noche del cambio de hora de primavera", () => {
+  const orain = Date.UTC(2026, 2, 29, 22, 30); // 2026-03-30 00:30 Madrilen (UTC+2)
+  const g = { ordua_s: Date.UTC(2026, 2, 29, 21, 10) / 1000, abiaraztea: 1, piztuta_s: 0, mota: "wifi_etena", xehetasuna: 0, iraupena_s: 0 }; // 03-29 23:10
+  const t = testuinguruaSortu(ikuspegia({ ordua_s: orain / 1000 }), [g], null, orain);
+  assert.equal(t.gertaerak[0].momento, "ayer, noche");
 });

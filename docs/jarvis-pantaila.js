@@ -22,6 +22,15 @@ const LABURPEN_ANIMAZIO_MS = 1200; // IAren laburpena iristean, testuak duen sar
 
 const ORDU_FORMATUA = new Intl.DateTimeFormat("eu", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TXABOLA_ZONA });
 
+// Google-k «high demand» (503) maiz ematen du eta segundo batzuetan pasatzen da (iPhone-ko proba): behin bakarrik berriro
+const BERRIRO_ITXARON_MS = 1500;
+async function geminiBirritan(gakoa, gorputza) {
+  const lehena = await geminiDeitu(gakoa, gorputza);
+  if (lehena.ok || lehena.errorea !== "zerbitzaria") return lehena;
+  await new Promise((ebatzi) => setTimeout(ebatzi, BERRIRO_ITXARON_MS));
+  return geminiDeitu(gakoa, gorputza);
+}
+
 // logika.mjs-ren baimen-arrazoiak → gaztelaniaz («No se ha enviado: …»)
 const BAIMEN_MOTIBOAK = {
   ezezaguna: "el gailua no está en línea o sus datos son viejos",
@@ -109,10 +118,10 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
       const testuingurua = testuinguruaSortu(iku, gertaerak, gertaerakLaburtu(gertaerak, iku, orain), orain);
       const aztarnaLehen = egoeraAztarna(iku);
       const gorputza = txatEskaera(testuingurua, historia, galdera);
-      const emaitza = await geminiDeitu(gemGakoa, gorputza);
+      const emaitza = await geminiBirritan(gemGakoa, gorputza);
       pentsatzen.remove();
       if (!emaitza.ok) return erantzun(GEMINI_ERROREAK[emaitza.errorea] ?? GEMINI_ERROREAK.erantzun_okerra);
-      const irakurrita = erantzunaIrakurri(emaitza.json, [testuingurua, galdera]); // iturriak: IAk ez dezala ordurik asmatu
+      const irakurrita = erantzunaIrakurri(emaitza.json, [gorputza]); // iturriak: IAri bidalitako guztia (eskuliburua, datuak, historia, galdera)
       if (!irakurrita.ok) return erantzun(GEMINI_ERROREAK[irakurrita.errorea]);
       // Egoera ORAINGOA (Gemini-ren zain egon den bitartean aldatu daiteke), ez deia egitean zegoena
       const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia());
@@ -325,7 +334,7 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     laburpenDeia.azkena_ms = orain;
     try {
       const testuingurua = testuinguruaSortu(iku, gertaerak, lab, orain);
-      const emaitza = await geminiDeitu(gem, laburpenEskaera(testuingurua));
+      const emaitza = await geminiBirritan(gem, laburpenEskaera(testuingurua));
       const irakurrita = emaitza.ok ? erantzunaIrakurri(emaitza.json, [laburpenIturria(testuingurua)]) : emaitza;
       if (irakurrita.ok && irakurrita.testua.trim() !== "") {
         // gakoa ESKAERA egitean zegoena: erregistroa bitartean aldatu bada, txartelak arauen testua erakutsiko du

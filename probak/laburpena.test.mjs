@@ -192,3 +192,17 @@ test("data-tartetik kanpoko ordua_s -> salbuespenik ez, «??:??»", () => {
   const l = laburtu([g("ordua_lortua", 9_000_000_000_000)]);
   assert.match(l.puntuak[0].testua, /\?\?:\?\?/);
 });
+
+// Codex: eraztuna beteta eta zaharrenak ordurik ez → ezin da esan 24 h osorik daudenik
+test("registro lleno con el evento más antiguo sin hora -> no completo; desde el primero con hora", () => {
+  const ger = [g("abiaraztea", null, 1), ...Array.from({ length: ERREGISTRO_LUZERA - 1 }, (_, i) => g("wifi_etena", s(8) + i * 60, 201))];
+  const l = laburtu(ger);
+  assert.equal(l.osoa, false);
+  assert.equal(l.noiztik_s, s(8));
+  // Bat ere ez ordudun: ez da 1970eko ordurik edo «??:??» asmatzen
+  const ordurikGabe = laburtu(Array.from({ length: ERREGISTRO_LUZERA }, () => g("wifi_etena", null, 201)));
+  assert.equal(ordurikGabe.osoa, false);
+  assert.equal(ordurikGabe.noiztik_s, null);
+  assert.match(ordurikGabe.testua, /Erregistroaren hasierak ez du ordurik\./);
+  assert.doesNotMatch(ordurikGabe.testua, /01:00|\?\?:\?\?/);
+});
