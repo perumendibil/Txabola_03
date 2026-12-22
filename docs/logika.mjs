@@ -95,6 +95,9 @@ function egoeraEgiaztatu(d) {
       eskatu(g !== null && typeof g === "object" && ORDU_FORMATUA.test(g.piztu) && ORDU_FORMATUA.test(g.itzali),
         `rele ${r.id}: gaur-eko tarte baten ordua ez da HH:MM`);
     }
+    // Gauerdian amaitzen den tarte batekin (20:00–00:00), firmwareak atzoko buztan hutsa ere bidaltzen du: {00:00, 00:00}.
+    // Ez da tarte bat; utziz gero, «egun osoa piztuta» dirudi eta app-ak hesia piztea eskaintzen zuen (segurtasun-berrikuspena).
+    r.gaur = r.gaur.filter((g) => g.piztu !== g.itzali);
     const tenp = r.tenporizadorea;
     eskatu(tenp !== undefined, `rele ${r.id}: tenporizadorea falta da`);
     if (tenp !== null) {

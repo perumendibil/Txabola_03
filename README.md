@@ -54,11 +54,13 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
 - **Dependencias copiadas, sin CDN al usarla:**
   - MQTT.js **5.18.0**, en `docs/vendor/mqtt.esm.js` (SHA-256 `005a663c00ab094c67e2a03b7fd9e062704471241bab0162984a06d5c59ad0b7`);
   - las fuentes Literata e IBM Plex Mono, en `docs/letrak/` (licencia OFL, junto a ellas).
+- **Un horario nuevo no cambia el relé hasta su siguiente hora** (lo decide el firmware, a propósito). Si al guardarlo el relé no está como tocaría ahora, la app pregunta si lo cambia ya: en la tarjeta o, si lo ha puesto JARVIS, en su ventana.
 - **JARVIS, el asistente IA** (`docs/jarvis*.{mjs,js}`, `laburpena.mjs`, `gemini.mjs`, `ahotsa.mjs`; plan en `PLAN-jarvis.md`):
   - Hace un resumen de la noche en euskera (si la IA falla, lo hacen las reglas) y tiene chat y voz en castellano.
   - Puede proponer órdenes, pero no envía nada sin un toque en «Sí», y solo lo que permitirían los interruptores.
   - Usa Gemini `gemini-3.5-flash-lite` en el nivel gratuito (15 peticiones por minuto, 500 al día). Si Google retira el modelo (error 404), se cambia `GEMINI_EREDUA` en `docs/gemini.mjs`.
   - La clave se pega en «Clave de Gemini» y queda en ese móvil (`localStorage`). Créala en un proyecto de Google **sin facturación**: así otra página del mismo origen no podría gastar nada aunque la leyera.
+  - Si alguien habla de tocar la valla, el aviso de desenchufar el energizador lo pone el código aunque la IA lo olvide (`hesiAbisuarekin` en `docs/jarvis.mjs`). Si piden apagarla sin decir cuánto tiempo, primero avisa y lo pregunta.
   - El texto de la IA se tira si trae horas o números que no están en los datos, o si dice que ya ha hecho algo.
 
 ## Pruebas
@@ -70,6 +72,7 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
 | Red de la app y ESP32 simulado | `cd probak && npm install` (una vez), y desde la raíz: `node --test probak/sarea.test.mjs` |
 | JARVIS (lógica, sin red ni clave) | `node --test probak/laburpena.test.mjs probak/jarvis.test.mjs probak/gemini.test.mjs probak/ahotsa.test.mjs` |
 | JARVIS de punta a punta (Chromium, broker local, simulador y Gemini de mentira) | `node --test probak/jarvis_e2e.mjs`; con capturas: variable `JARVIS_ARGAZKIAK=<carpeta>` |
+| Repaso de uso: 12 situaciones de un día normal a tamaño de iPhone | `ERABILERA_KARPETA=<carpeta> node --test probak/erabilera.mjs`. No aprueba ni suspende: lee `uso.txt` y mira las capturas |
 | JARVIS con Gemini real (a mano; gasta cupo gratis) | `node probak/jarvis_gemini_benetan.mjs gemini-jarvis-clave.txt "pregunta"` (la clave en un archivo; no se imprime) |
 | Actualización de la app (service worker, a mano) | `node probak/sw_proba.mjs` |
 | Probar la app sin placa ni EMQX | `node probak/broker_lokala.mjs` y `python -m http.server 8000 --bind 127.0.0.1`. Abre `http://127.0.0.1:8000/probak/esp32_simulatua.html` (contraseña `proba-esp32`) y `http://127.0.0.1:8000/docs/index.html?broker=ws://127.0.0.1:8083` (usuario `txabola-familia`, contraseña `proba-familia`; contraseñas de prueba) |

@@ -233,6 +233,7 @@ button, input { font: inherit; color: inherit; }
 .rele__mezua { margin-top: 4px; font-size: 15px; color: var(--lauso); min-height: 0; }
 .rele__mezua[data-mota="errorea"] { color: var(--herdoila); }
 .rele__mezua:empty { display: none; }
+.rele__ordutegi-botoiak { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 
 /* Etengailua: checkbox ikusezina (role=switch) + pista. Firefox-ek ez du ::before onartzen input-etan. */
 .etengailua { position: relative; display: inline-flex; flex: none; cursor: pointer; padding: 4px; margin: -4px; }

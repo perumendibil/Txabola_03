@@ -6,17 +6,21 @@
 import { gertaerakLaburtu } from "./laburpena.mjs";
 import {
   testuinguruaSortu, laburpenEskaera, laburpenIturria, txatEskaera, erantzunaIrakurri, ekintzaProposatu, laburpenGakoa,
+  hesiAbisuarekin, iraupenaGaldetuBeharDa, ordutegiJarraipena,
   GEMINI_ERROREAK, LABURPEN_ERROREAK, GALDERA_MAX_KARAKTERE, HISTORIA_MAX_TXANDA,
 } from "./jarvis.mjs";
 import { geminiDeitu, gakoaGorde, gakoaKargatu, gakoaAhaztu, laburpenaGorde, laburpenaKargatu } from "./gemini.mjs";
 import { ahotsaBadago, entzun, esan } from "./ahotsa.mjs";
 import { releAldaketaBaimenduta, ordutegiAldaketaBaimenduta, ordutegiBera, ERLOJU_ZUZENKETA_S } from "./logika.mjs";
-import { TXABOLA_ZONA } from "./aurkezpena.mjs";
+import { TXABOLA_ZONA, ordutegiakAldatuBehar } from "./aurkezpena.mjs";
 
 // PLAN-jarvis.md: laburpena IAri gutxienez 10 minutuko tartearekin eskatzen zaio (kupo librea aurrezteko).
 export const LABURPEN_TARTE_MIN_S = 600;
 // Galdera ireki eta minutu bat pasa ondoren, «Sí» ukitzeak ez du ezer bidaltzen: egoera zaharra izan daiteke.
 export const BAIEZTAPEN_MUGA_MS = 60000;
+// Galdera bera agertzen da (Gemini-ren edo ordutegiaren baieztapenaren ondoren): une horretan beste zerbait ukitzen ari zen
+// atzamarrak, edo aurreko «Sí»-ren ukitze bikoitzak, ez dezala hesia piztu.
+const BAI_ITXARON_MS = 600;
 const MEZU_MAX = 60;              // DOMak ez dezan etengabe hazi (txata memorian bakarrik dago)
 const JARRAIPEN_MUGA_MS = 15000;  // interfazearen AGINDU_MUGA_MS (10 s) baino gehiago: hark erabaki dezan lehenik
 const LABURPEN_ANIMAZIO_MS = 1200; // IAren laburpena iristean, testuak duen sarrera-animazioaren iraupena
@@ -106,7 +110,12 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     galdera = galdera.trim();
     if (galdera === "" || txatZain || proposamena) return;
     mezuaGehitu("user", galdera);
-    const erantzun = (testua) => { mezuaGehitu("jarvis", testua); if (ahotsez) esan(testua); };
+    // Hesiaren abisua erantzun GUZTIETAN begiratzen da, erroreetan ere (Google erorita badago, galdera arriskutsua da berdin)
+    const erantzun = (gordina) => {
+      const testua = hesiAbisuarekin(galdera, gordina);
+      mezuaGehitu("jarvis", testua);
+      if (ahotsez) esan(testua);
+    };
     if (galdera.length > GALDERA_MAX_KARAKTERE) return erantzun(`La pregunta es demasiado larga: ${GALDERA_MAX_KARAKTERE} caracteres como máximo.`);
     if (!gemGakoa) return erantzun(GEMINI_ERROREAK.gakorik_ez);
 
@@ -126,14 +135,14 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
       const irakurrita = erantzunaIrakurri(emaitza.json, [gorputza]); // iturriak: IAri bidalitako guztia (eskuliburua, datuak, historia, galdera)
       if (!irakurrita.ok) return erantzun(GEMINI_ERROREAK[irakurrita.errorea]);
       // Egoera ORAINGOA (Gemini-ren zain egon den bitartean aldatu daiteke), ez deia egitean zegoena
-      const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia());
+      const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia(), { iraupenaGaldetu: iraupenaGaldetuBeharDa(galdera, historia) });
       if (p.mota === "galdera") {
         // Galdera kodeak idazten du; IAren testua ez da erakusten, «ya lo he apagado» esan ez dezan
         // Elkarrizketa LEHENIK: huts egiten badu, txatean ez da «¿Lo hago?» elkarrizketarik gabe geratzen (segurtasun-berrikuspena)
         elkarrizketaIreki(p);
         historiaGehitu(galdera, p.galdera);
         erantzun(p.galdera);
-      } else if (p.mota === "ezin") {
+      } else if (p.mota === "ezin" || p.mota === "iraupena_falta") {
         historiaGehitu(galdera, p.testua);
         erantzun(p.testua);
       } else if (egoeraAztarna(ikuspegia()) !== aztarnaLehen) {
@@ -242,14 +251,17 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     if (sarrera?.rola === "model") sarrera.testua += `\n[Resultado: ${historian}]`;
   }
 
-  // No, Esc edo beste edozein ixtea (gure kodeak ez duena)
-  el.elkarrizketa.addEventListener("close", () => {
+  function proposamenaUtzi() {
     if (proposamena) { proposamena = null; emaitzaJakinarazi("Vale, no envío nada.", "la persona tocó «No»; no se envió nada."); }
-  });
-  el.ez.addEventListener("click", () => el.elkarrizketa.close());
+  }
+  // Esc edo beste edozein ixtea (gure kodeak ez duena). «close» geroago iristen da: bitartean beste galdera bat ireki bada, hura ez ukitu
+  el.elkarrizketa.addEventListener("close", () => { if (!el.elkarrizketa.open) proposamenaUtzi(); });
+  // «No»: berehala, «close»-ren zain egon gabe; bestela, une horretan egindako galdera abisurik gabe galtzen zen (180 saiakeratik 80 inguru)
+  el.ez.addEventListener("click", () => { proposamenaUtzi(); el.elkarrizketa.close(); });
 
   el.bai.addEventListener("click", async (gertaera) => {
     if (!gertaera.isTrusted || !proposamena) return; // script batek sortutako klik bat ez da ukitzea
+    if (performance.now() - proposamena.ireki_ms < BAI_ITXARON_MS) return;
     const p = proposamena;
     const sarrera = historia.at(-1); // aginduaren txanda: emaitzak hor idazten dira, bitartean beste galdera bat egin arren
     if (performance.now() - p.ireki_ms > BAIEZTAPEN_MUGA_MS) {
@@ -414,7 +426,9 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     const egoera = (p) => (p ? "encendido" : "apagado");
     let testua = `El ESP32 todavía no lo ha confirmado. Mira la tarjeta de ${izena}.`;
     if (rele && ordutegia) {
-      if (objektua(rele.ordutegia) && ordutegiBera(rele.ordutegia, ordutegia)) testua = `El ESP32 ha confirmado el horario nuevo de ${izena}.`;
+      if (objektua(rele.ordutegia) && ordutegiBera(rele.ordutegia, ordutegia)) {
+        testua = `El ESP32 ha confirmado el horario nuevo de ${izena}.${ordutegiaOrainBete(rele, iku.egoera.ordua_s)}`;
+      }
     } else if (rele && rele.piztuta === piztu) {
       const t = rele.tenporizadorea;
       // Amaiera bidalitako aginduarena izan behar da (bidalita + iraupena, erlojuen aldea barne): bestela lehendik zegoen
@@ -427,6 +441,24 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
       }
     }
     emaitzaJakinarazi(testua, testua, sarrera);
+  }
+
+  // Ordutegi berria hurrengo mugan hasten da betetzen: errelea orain ez badago hark nahi bezala, aldatzeko galdera irekitzen da.
+  // → txateko mezuari gehitzeko testua (hutsik: bat datoz)
+  // ordua_s: gailuaren ordua (hark betetzen du ordutegia), ez mugikorrarena: ordutegia baieztatu badu, badu ordua (Codex)
+  function ordutegiaOrainBete(rele, ordua_s) {
+    const piztu = ordutegiakAldatuBehar(rele, ordua_s * 1000);
+    if (piztu === null) return "";
+    const p = ordutegiJarraipena(rele, piztu);
+    if (!proposamena && !txatZain) {
+      try {
+        elkarrizketaIreki(p);
+        return ` ${p.galdera}`;
+      } catch (e) {
+        console.error("JARVIS: ezin da galdera ireki:", e); // behean: txartelera bidali, galdera galdu gabe
+      }
+    }
+    return ` Ahora está ${rele.piztuta ? "encendido" : "apagado"} y, según ese horario, debería estar ${piztu ? "encendido" : "apagado"}: puedes cambiarlo en su tarjeta.`;
   }
 
   function eguneratu() {

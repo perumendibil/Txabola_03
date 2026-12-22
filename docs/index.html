@@ -90,7 +90,7 @@
           <button id="jarvis-mikrofonoa" class="botoia botoia--isila jarvis__mikrofonoa" type="button" aria-pressed="false" hidden>Hablar</button>
           <button id="jarvis-bidali" class="botoia" type="submit">Enviar</button>
         </form>
-        <p class="jarvis__ohartarazpena">JARVIS no hace nada sin que toques «Sí», y no sabe si la valla tiene corriente: eso lo dice la tarjeta del Pastorea.</p>
+        <p class="jarvis__ohartarazpena">JARVIS no hace nada sin que toques «Sí». Ni él ni la app saben si la valla tiene corriente: antes de tocarla, desenchufa el energizador a mano.</p>
       </div>
 
       <details id="jarvis-gakoa" class="jarvis__gakoa">
@@ -139,6 +139,14 @@
         <input type="checkbox" role="switch" class="rele__etengailua">
         <span class="etengailua__pista" aria-hidden="true"></span>
       </label>
+    </div>
+
+    <div class="rele__ordutegi-galdera oharra" hidden>
+      <p class="rele__ordutegi-testua" aria-live="polite"></p>
+      <div class="rele__ordutegi-botoiak">
+        <button type="button" class="botoia rele__ordutegi-bai"></button>
+        <button type="button" class="botoia botoia--isila rele__ordutegi-ez">Utzi horrela</button>
+      </div>
     </div>
 
     <figure class="erregela">

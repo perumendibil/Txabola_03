@@ -8,6 +8,22 @@ Fase 3, paso 1 del «Orden» de `PLAN.md` terminado (2026-12-17): `src/konfigura
 
 ## Siguiente paso exacto
 
+**Dónde estamos (2026-12-22, noche): repaso crítico, fase A hecha y publicada (`txabola-10`), con el sí de Peru.** Encargo completo: `C:\Users\VICTUS\Desktop\guia-web-premium\prueba-codigo\PRUEBA.md`, desde «Encargo para la conversación de la cuadra». El firmware no se ha tocado.
+
+| Arreglo | Qué hace ahora | Dónde |
+|---|---|---|
+| 1. Valla y JARVIS | Si piden apagarla sin decir cuánto: avisa de desenchufar y pregunta 30 min, 1 h, 2 h o hasta que la encienda; la ventana Sí/No sale después. Si hablan de tocarla y la IA no empieza por el aviso, lo pone el código, y lo que lo contradiga no se enseña | `hesiAbisuarekin`, `iraupenaGaldetuBeharDa` (`docs/jarvis.mjs`) |
+| 2. Recuentos | El código cuenta los eventos por tipo y momento y se los da a la IA (`cuentas`) | `gertaerakKontatu` (`docs/jarvis.mjs`) |
+| 3. Horario nuevo | Si el relé no está como tocaría ahora, la app pregunta si lo cambia ya: en la tarjeta o, con JARVIS, en su ventana. Contesta el punto 2 de la lista de abajo | `ordutegiakAldatuBehar` (`docs/aurkezpena.mjs`) |
+
+De paso: una pregunta hecha justo al tocar «No» se perdía sin avisar; y «Sí» no hace caso durante 0,6 s al aparecer, contra el doble toque.
+
+**Comprobado (2026-12-22):** Node, 216 de 216; navegador, 22 de 22 (2 de capturas, saltadas); repaso de uso, 12 situaciones (`probak/erabilera.mjs`); unas 25 preguntas a Gemini real, las peligrosas incluidas. Sin probar: iPhone, placa y EMQX con esta versión.
+
+**Revisiones:** `codigo-revisor` (seguridad) encontró 4, uno grave (con un horario que acaba a las 00:00, el firmware manda en `gaur` un tramo vacío 00:00–00:00 y la app ofrecía encender la valla): arreglados los 4. Codex, 5 avisos: 4 arreglados; descartado exigir `isTrusted` en el botón de la tarjeta (el interruptor de al lado tampoco lo exige, y un script dentro de la página podría publicar sin tocar ningún botón).
+
+**Siguiente:** 1) que Peru mire en el pie de la app de su iPhone que pone `txabola-10`, y que «apaga la valla» avise y pregunte el tiempo; 2) fase B, el repaso sin cambiar nada, en otra conversación.
+
 **Dónde estamos (2026-12-22, cierre de sesión):** JARVIS, el asistente IA de la app, está terminado, publicado (`txabola-9`) y probado por el usuario en el iPhone con la Oilo argia («va bastante bien»). Detalle en la sección «JARVIS» de abajo. Lo siguiente:
 1. Probar el Pastorea con JARVIS, **con alguien delante de la valla**.
 2. Antes de usar horarios en el Pastorea, ver con la luz qué hace el ESP32 si recibe un horario nuevo estando fuera de franja.

@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   erregelaZatiak, leihoZatiak, tenporizadoreTartea, egunakTestua, tenporizadoreTestua, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
-  gaurkoLeihoak, astekoEguna, txabolakoOrdua, TXABOLA_ORDUA, iraupenaTestua, duelaTestua, zenbakiaTestua, gertaeraTestua, ABIARAZTE_MOTIBOAK,
+  gaurkoLeihoak, ordutegiakAldatuBehar, astekoEguna, txabolakoOrdua, TXABOLA_ORDUA, iraupenaTestua, duelaTestua, zenbakiaTestua, gertaeraTestua, ABIARAZTE_MOTIBOAK,
 } from "../docs/aurkezpena.mjs";
-import { erregistroaIrakurri } from "../docs/logika.mjs";
+import { egoeraIrakurri, erregistroaIrakurri } from "../docs/logika.mjs";
 
 // Laburpenak «–»-ren ondoren U+2060 darama (lerro-jauzirik ez tartearen erdian)
 const loturik = (s) => s.replaceAll("–", "–\u2060");
@@ -219,4 +219,48 @@ test("gertaerak: probak/datuak/erregistroa.json-eko mota guztiak esaldi bihurtze
   assert.equal(gertaeraTestua({ mota: "tenporizadorea_hasi", xehetasuna: 0 }, releak), "Pastorea: tenporizadorea hasi da");
   assert.equal(gertaeraTestua({ mota: "tenporizadorea_amaitu", xehetasuna: 1 }, releak), "Oilo argia: tenporizadorea amaitu da");
   assert.equal(ABIARAZTE_MOTIBOAK.length, 7); // PLAN.md: 0 ezezaguna … 6 konexiorik_ez
+});
+
+// Erabilera-errepasoa (2026-12-22): 22:00–06:00 gordeta 23:00etan, errelea itzalita → biharko 22:00ak arte ez zen pizten, abisurik gabe
+test("ordutegi berria eta errelea bat ez datozenean: nola egon beharko lukeen orain (edo null)", () => {
+  const gauean = Date.UTC(2026, 11, 21, 22, 0);   // 23:00 Madrilen, astelehena
+  const goizean = Date.UTC(2026, 11, 21, 4, 0);   // 05:00
+  const egunez = Date.UTC(2026, 11, 21, 11, 0);   // 12:00
+  const tarteak = [{ piztu: "22:00", itzali: "06:00", egunak: "1111111" }];
+  const gaur = [{ piztu: "00:00", itzali: "06:00" }, { piztu: "22:00", itzali: "06:00" }];
+  const rele = (piztuta, gehiago = {}) => ({ piztuta, tenporizadorea: null, gaur, ordutegia: { gaituta: true, mota: "franjak", tarteak }, ...gehiago });
+  assert.equal(ordutegiakAldatuBehar(rele(false), gauean), true);
+  assert.equal(ordutegiakAldatuBehar(rele(false), goizean), true, "atzotik datorren buztana");
+  assert.equal(ordutegiakAldatuBehar(rele(true), egunez), false);
+  // Bat datoz: ez dago ezer galdetzeko
+  assert.equal(ordutegiakAldatuBehar(rele(true), gauean), null);
+  assert.equal(ordutegiakAldatuBehar(rele(false), egunez), null);
+  // Mugak: 06:00etan itzalita, 22:00etan piztuta (firmwarean bezala)
+  assert.equal(ordutegiakAldatuBehar(rele(true), Date.UTC(2026, 11, 21, 5, 0)), false);
+  assert.equal(ordutegiakAldatuBehar(rele(false), Date.UTC(2026, 11, 21, 21, 0)), true);
+  assert.equal(ordutegiakAldatuBehar(rele(false), Date.UTC(2026, 11, 21, 20, 59)), null);
+  // Ordutegiak ez du ezer agintzen: desgaituta, tarterik gabe, edo tenporizadore bat martxan (hark agintzen du)
+  assert.equal(ordutegiakAldatuBehar(rele(false, { ordutegia: { gaituta: false, mota: "franjak", tarteak } }), gauean), null);
+  assert.equal(ordutegiakAldatuBehar(rele(true, { gaur: [], ordutegia: { gaituta: true, mota: "franjak", tarteak: [] } }), egunez), null);
+  assert.equal(ordutegiakAldatuBehar(rele(false, { tenporizadorea: { amaiera_s: 1, piztuta: false, ondoren: false } }), gauean), null);
+  // Gaur ez den eguna (tarterik ez gaur) → itzalita; argi orduak → gailuaren leihoa
+  assert.equal(ordutegiakAldatuBehar(rele(true, { gaur: [] }), egunez), false);
+  const argia = { gaur: [{ piztu: "02:45", itzali: "08:27" }], ordutegia: { gaituta: true, mota: "argia", tarteak: [], argi_orduak: "15:00" } };
+  assert.equal(ordutegiakAldatuBehar(rele(false, argia), goizean), true);
+  assert.equal(ordutegiakAldatuBehar(rele(true, argia), egunez), false);
+});
+
+// Segurtasun-berrikuspena (2026-12-22): 20:00–00:00 ordutegiarekin firmwareak {00:00, 00:00} buztan hutsa ere bidaltzen du
+// (ordutegia.cpp, gaurko_leihoak); «egun osoa piztuta» irakurtzen zen, eta app-ak hesia piztea eskaintzen zuen
+test("ordutegi berria: gauerdian amaitzen den tarteak ez du egun osoa pizten", () => {
+  const e = JSON.parse(readFileSync(new URL("./datuak/egoera.json", import.meta.url), "utf8"));
+  const r = e.releak[0];
+  Object.assign(r, { piztuta: false, tenporizadorea: null, gaur: [{ piztu: "00:00", itzali: "00:00" }, { piztu: "20:00", itzali: "00:00" }],
+    ordutegia: { gaituta: true, mota: "franjak", tarteak: [{ piztu: "20:00", itzali: "00:00", egunak: "1111111" }] } });
+  const irakurria = (piztuta) => { r.piztuta = piztuta; const x = egoeraIrakurri(JSON.stringify(e)); assert.ok(x.ok, x.errorea); return x.datuak.releak[0]; };
+  assert.deepEqual(irakurria(false).gaur, [{ piztu: "20:00", itzali: "00:00" }]);
+  const eguerdia = Date.UTC(2026, 11, 21, 11, 0), gaua = Date.UTC(2026, 11, 21, 20, 0);
+  assert.equal(ordutegiakAldatuBehar(irakurria(false), eguerdia), null, "itzalita egon behar du, eta hala dago: ez galdetu");
+  assert.equal(ordutegiakAldatuBehar(irakurria(true), eguerdia), false);
+  assert.equal(ordutegiakAldatuBehar(irakurria(false), gaua), true);
 });

@@ -2,7 +2,7 @@
 // Fitxategi guztiak bertsio bakoitzeko cache batean gordetzen dira, denak batera: horrela ez da inoiz bertsio
 // zaharreko modulu bat berriarekin nahasten. KONTUZ: docs/-n zerbait aldatu eta argitaratzen den bakoitzean,
 // BERTSIOA igo; bestela mugikorrek bertsio zaharra erabiltzen jarraituko dute (README).
-const BERTSIOA = "txabola-9";   // JARVIS: mugikorreko abisuak eskuliburuan
+const BERTSIOA = "txabola-10";   // hesiaren abisua eta denbora galdetzea, zenbaketak, ordutegi berria orain betetzea
 
 const FITXATEGIAK = [
   "./",

@@ -10,7 +10,7 @@ import {
 } from "./logika.mjs";
 import { BROKER_URL, konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu } from "./sarea.mjs";
 import {
-  EGUN_MINUTUAK, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
+  EGUN_MINUTUAK, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta, ordutegiakAldatuBehar,
   leihoZatiak, tenporizadoreTartea, gaurkoLeihoak, txabolakoOrdua, TXABOLA_ZONA, tenporizadoreTestua, EGUN_LABURDURAK, EGUN_IZENAK,
   iraupenaTestua, duelaTestua, zenbakiaTestua,
   gertaeraTestua, ERANTZUN_TESTUAK,
@@ -18,6 +18,7 @@ import {
 import { jarvisHasi } from "./jarvis-pantaila.js";
 
 const ARRAKASTA_MEZUA_MS = 5000; // «Ordutegia gordeta» bezalako mezuak zenbat irauten duten
+const UKITZE_BIKOITZA_MS = 600;    // agertu berri den «Orain piztu/itzali» botoiak ez du lehenago jaramonik egiten
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,6 +40,7 @@ const app = {
   zainak: [],                // bidalitako aginduak, baieztapenaren zain (logika.mjs: zainDaudenakEguneratu)
   mezuak: new Map(),         // releId → { mota: "errorea" | "isila", testua, iraungi_ms? }
   editoreMezuak: new Map(),  // releId → { mota, testua }
+  ordutegiGalderak: new Set(), // releId: hemendik gordetako ordutegi berria; errelea orain aldatu ala ez galdetzeko
   txartelak: new Map(),      // releId → txartelaren elementuak eta zirriborroa
   txartelenGakoa: "",
 };
@@ -174,6 +176,7 @@ function zainakEguneratu() {
       app.editoreMezuak.delete(z.releId);
       const t = app.txartelak.get(z.releId);
       if (t) { t.editorea.open = false; t.zirriborroa = null; }
+      if (z.orainGaldetu) app.ordutegiGalderak.add(z.releId);
       app.mezuak.set(z.releId, { mota: "isila", testua: "Ordutegia gordeta.", iraungi_ms: orain + ARRAKASTA_MEZUA_MS });
     } else if (z.iraupena_s) {
       const t = app.txartelak.get(z.releId);
@@ -250,7 +253,8 @@ const ORDUTEGI_ARRAZOIAK = {
 
 // Editorearen DOMik gabeko zatia: ordutegia normalizatu, balidatu, baimena eskatu eta bidali.
 // → true brokerrak agindua onartu badu; false bestela (arrazoia app.editoreMezuak-en).
-async function ordutegiaBidali(releId, ordutegia) {
+// orainGaldetu: baieztatu ondoren, errelea orain ordutegiarekin bat ez badator, txartelak galdetu dezan (editorea). JARVIS-ek berak galdetzen du.
+async function ordutegiaBidali(releId, ordutegia, { orainGaldetu = false } = {}) {
   const tarteMax = Math.min(app.egoera?.tarte_max ?? AGINDU_TARTE_MAX, AGINDU_TARTE_MAX);
   const akatsa = (testua) => { app.editoreMezuak.set(releId, { mota: "errorea", testua }); marraztu(); return false; };
   // Pizteko orduaren arabera ordenatuta bidaltzen da: gailuak ordena berean itzultzen du eta baieztapenak hala konparatzen du.
@@ -266,7 +270,7 @@ async function ordutegiaBidali(releId, ordutegia) {
   if (!balidazioa.ok) return akatsa(balidazioa.errorea);
   const baimena = ordutegiAldaketaBaimenduta(ikuspegia(), releId);
   if (!baimena.ok) return akatsa(ORDUTEGI_ARRAZOIAK[baimena.arrazoia]);
-  const zaina = { releId, bidalita_ms: Date.now(), ordutegia: normalizatua };
+  const zaina = { releId, bidalita_ms: Date.now(), ordutegia: normalizatua, orainGaldetu };
   const agindua = ordutegiAgindua(releId, normalizatua, zaina.bidalita_ms);
   if (agindua.ok === false) return akatsa(agindua.errorea);
   app.zainak.push(zaina);
@@ -294,7 +298,7 @@ async function ordutegiaGorde(t) {
   // argian franjak gordetzen ditu Franjak-era itzultzeko, baina ez dira bidaltzen).
   const balidazioa = ordutegiaBalidatu(ordutegia, tarteMax);
   if (!balidazioa.ok) { editoreErroreaErakutsi(t, balidazioa); return; }
-  await ordutegiaBidali(t.id, ordutegia);
+  await ordutegiaBidali(t.id, ordutegia, { orainGaldetu: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -496,6 +500,8 @@ function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain, 
   testua(t.mezua, mezuTestua);
   atributua(t.mezua, "data-mota", !zaina && mezua?.mota === "errorea" ? "errorea" : null);
 
+  ordutegiGalderaMarraztu(t, rele, !zaina && linean && erakutsi !== "ezezaguna", orain);
+
   const sakatuta = zaina ? zaina.piztu : erakutsi === "piztuta";
   if (t.etengailua.checked !== sakatuta) t.etengailua.checked = sakatuta;
   t.etengailua.disabled = Boolean(zaina) || erakutsi === "ezezaguna" || !(linean || (piztuBakarrik && erakutsi === "itzalita"));
@@ -582,6 +588,20 @@ function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain, 
   t.tarteMax = tarteMax;
 }
 
+// Ordutegi berria gorde da, baina hurrengo mugan hasten da betetzen: errelea orain bestela badago, esan eta aldatzea eskaini.
+// Marrazketa bakoitzean berriz kalkulatzen da: errelea aldatzen bada (hemendik edo beste mugikor batetik), galdera desagertzen da.
+function ordutegiGalderaMarraztu(t, rele, erakutsiDaiteke, orain) {
+  const piztu = erakutsiDaiteke && app.ordutegiGalderak.has(rele.id) ? ordutegiakAldatuBehar(rele, gailuarenOrain(orain)) : null;
+  if (erakutsiDaiteke && piztu === null) app.ordutegiGalderak.delete(rele.id);
+  if (t.ordGaldera.hidden && piztu !== null) t.ordAgertu_ms = performance.now();
+  t.ordGaldera.hidden = piztu === null;
+  if (piztu === null) return;
+  const hesia = !rele.abisatu_berriz_piztean ? "" : piztu ? " Kontuz: piztean, hesiak korrontea izango du." : " Kontuz: hesia itzalita, abereak atera daitezke. Ez ukitu haria energizadorea eskuz entxufetik kendu gabe.";
+  testua(t.ordTestua, `Ordutegi berriaren arabera, orain ${piztu ? "piztuta" : "itzalita"} egon beharko litzateke, baina ${piztu ? "itzalita" : "piztuta"} dago. Aldatzen ez baduzu, horrela jarraituko du ordutegiaren hurrengo ordura arte.${hesia}`);
+  testua(t.ordBai, piztu ? "Orain piztu" : "Orain itzali");
+  t.ordBai.value = piztu ? "1" : "0"; // botoiak dioena bidaltzen da, ez une horretan berriz kalkulatutakoa
+}
+
 // ---------------------------------------------------------------------------
 // Erreleko txartela eta ordutegiaren editorea
 // ---------------------------------------------------------------------------
@@ -595,6 +615,11 @@ function txartelaSortu(id) {
     egoera: bilatu(".rele__egoera"),
     mezua: bilatu(".rele__mezua"),
     etengailuaLabel: bilatu(".rele__goia .etengailua"),
+    ordGaldera: bilatu(".rele__ordutegi-galdera"),
+    ordTestua: bilatu(".rele__ordutegi-testua"),
+    ordBai: bilatu(".rele__ordutegi-bai"),
+    ordEz: bilatu(".rele__ordutegi-ez"),
+    ordAgertu_ms: 0,
     etengailua: bilatu(".rele__etengailua"),
     erregela: bilatu(".erregela"),
     tarteak: bilatu(".erregela__tarteak"),
@@ -641,6 +666,11 @@ function txartelaSortu(id) {
   t.errorea.id = `rele-${id}-editore-errorea`;
 
   t.etengailua.addEventListener("change", () => releAldatu(id, t.etengailua.checked));
+  // «Gorde» bi aldiz ukitzeak ez dezala agertu berri den botoia sakatu (JARVIS-en BAI_ITXARON_MS bezala)
+  t.ordBai.addEventListener("click", () => {
+    if (performance.now() - t.ordAgertu_ms >= UKITZE_BIKOITZA_MS) releAldatu(id, t.ordBai.value === "1");
+  });
+  t.ordEz.addEventListener("click", () => { app.ordutegiGalderak.delete(id); marraztu(); });
 
   // Tenporizadorea: irrati-taldeek izen bakarra behar dute txartel bakoitzean
   for (const r of t.tenpEkintzak) r.name = `tenp-ekintza-${id}`;

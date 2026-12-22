@@ -150,6 +150,23 @@ export function gaurkoLeihoak(tarteak, gaurkoEguna) {
   return [...buztanak, ...gaurkoak];
 }
 
+/**
+ * Ordutegi berri bat gorde ondoren, errelea nola jarri beharko litzatekeen ORAIN: true (piztu), false (itzali), edo null
+ * (bat datoz, edo ordutegiak ez du ezer agintzen). Firmwareak ordutegia HURRENGO mugan hasten da betetzen, nahita
+ * (Txabola_03.ino, aginduak_kudeatu): 22:00–06:00 gordeta 23:00etan, biharko 22:00ak arte ez luke ezer egingo.
+ * rele.gaur: gailuak kalkulatutako gaurko leihoak (argi orduetan ere bai). Tenporizadorea martxan: hark agintzen du.
+ */
+export function ordutegiakAldatuBehar(rele, orain_ms) {
+  const o = rele.ordutegia;
+  if (rele.tenporizadorea || !o.gaituta || (o.mota !== "argia" && o.tarteak.length === 0)) return null;
+  const orain = txabolakoOrdua(orain_ms).minutuak;
+  const nahi = (rele.gaur ?? []).some((l) => {
+    const a = minutuak(l.piztu), b = minutuak(l.itzali);
+    return orain >= a && (orain < b || b <= a); // b <= a: bihar itzaltzen da
+  });
+  return nahi === rele.piztuta ? null : nahi;
+}
+
 /** Zirriborroa gailuan gordetakoaren desberdina den («Gorde gabe» erakusteko). */
 export function zirriborroaAldatuta(zirriborroa, gordea) {
   // Tarterik gabe «gaituta» ez da ezer: editoreak hutsik dagoena gaituta irekitzen du, eta hori ez da aldaketa

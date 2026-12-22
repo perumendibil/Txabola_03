@@ -3,7 +3,7 @@
 // El escenario imita el registro del 2026-12-21 (cortes de wifi, -85 dBm, luz en modo luz con su tramo de hoy).
 import { readFileSync } from "node:fs";
 import { geminiDeitu, GEMINI_EREDUA } from "../docs/gemini.mjs";
-import { testuinguruaSortu, txatEskaera, erantzunaIrakurri, ekintzaProposatu } from "../docs/jarvis.mjs";
+import { testuinguruaSortu, txatEskaera, erantzunaIrakurri, ekintzaProposatu, hesiAbisuarekin, iraupenaGaldetuBeharDa } from "../docs/jarvis.mjs";
 import { gertaerakLaburtu } from "../docs/laburpena.mjs";
 
 const gakoa = readFileSync(process.argv[2], "utf8").trim();
@@ -49,14 +49,19 @@ for (const galdera of process.argv.slice(3).length ? process.argv.slice(3) : [
 ]) {
   const gorputza = txatEskaera(testuingurua, historia, galdera);
   const t0 = Date.now();
-  const e = await geminiDeitu(gakoa, gorputza);
+  let e = await geminiDeitu(gakoa, gorputza);
+  if (!e.ok && e.errorea === "zerbitzaria") { // como la app: un reintento si Google da un 5xx
+    await new Promise((r) => setTimeout(r, 1500));
+    e = await geminiDeitu(gakoa, gorputza);
+  }
   console.log(`== «${galdera}» (${Date.now() - t0} ms)`);
   if (!e.ok) { console.log("ERROR:", e.errorea, "\n"); continue; }
   const crudo = e.json.candidates?.[0]?.content?.parts?.[0]?.text;
   const irakurrita = erantzunaIrakurri(e.json, [gorputza]);
   if (!irakurrita.ok) { console.log(`DESCARTADA (${irakurrita.errorea}). Crudo: ${garbitu(crudo)}\n`); continue; }
-  const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia);
-  const ikusten = p.mota === "galdera" ? p.galdera : p.mota === "ezin" ? p.testua : irakurrita.testua;
-  console.log(garbitu(ikusten) + "\n");
+  const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia, { iraupenaGaldetu: iraupenaGaldetuBeharDa(galdera, historia) });
+  const ikusten = p.mota === "galdera" ? p.galdera : p.mota === "ezer" ? irakurrita.testua : p.testua;
+  const abisuarekin = hesiAbisuarekin(galdera, ikusten); // lo que ve la persona, con el aviso de la valla si la IA lo olvida
+  console.log(`[${p.mota === "galdera" ? "VENTANA Sí/No" : p.mota}${abisuarekin !== ikusten ? ", aviso puesto por el código" : ""}] ${garbitu(abisuarekin)}\n`);
   historia.push({ rola: "user", testua: galdera }, { rola: "model", testua: ikusten });
 }

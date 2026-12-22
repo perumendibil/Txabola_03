@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import mqtt from "../docs/vendor/mqtt.esm.js";
 import { ordutegiAgindua } from "../docs/logika.mjs";
-import { GEMINI_ERROREAK } from "../docs/jarvis.mjs";
+import { GEMINI_ERROREAK, HESI_ABISUA } from "../docs/jarvis.mjs";
 import { abiarazi, ESP32_ERABILTZAILEA, ESP32_PASAHITZA, FAMILIA_ERABILTZAILEA, FAMILIA_PASAHITZA } from "./broker_lokala.mjs";
 import { sortu } from "./esp32_simulatua.mjs";
 import { ESZENATOKIAK } from "./gemini_gezurra.mjs";
@@ -173,7 +173,8 @@ async function inguruaSortu({ gakoa = GAKO_PROBA, gemini = geminiLehenetsia, aho
     mezuak: () => orria.locator("#jarvis-mezuak li").allInnerTexts(),
     // Galdera bat idatzi eta bidali (txatean)
     async galdetu(testua) { await orria.fill("#jarvis-galdera", testua); await orria.press("#jarvis-galdera", "Enter"); },
-    async elkarrizketaIrekita() { await orria.waitForSelector("#jarvis-elkarrizketa[open]", { timeout: 6000 }); },
+    // + BAI_ITXARON_MS: galdera agertu eta berehalako «Sí» bat ez da kontuan hartzen
+    async elkarrizketaIrekita() { await orria.waitForSelector("#jarvis-elkarrizketa[open]", { timeout: 6000 }); await lo(650); },
     async elkarrizketaItxita() { await orria.waitForSelector("#jarvis-elkarrizketa:not([open])", { state: "attached", timeout: 6000 }); },
     async txatean(erregexpa, muga = 6000) {
       await orria.waitForFunction((r) => [...document.querySelectorAll("#jarvis-mezuak li")].some((li) => new RegExp(r).test(li.textContent)),
@@ -362,6 +363,22 @@ proba("Tenporizadorea 7 min: «Sí» → gailuak baieztatzen du eta txatak «has
   assert.match(i.aginduak[0].edukia, /^1 \d+ 420$/);
 });
 
+proba("Galdera iraungia baino lehen: «No» eta une berean beste galdera bat → ez da galtzen, eta haren elkarrizketak irekita jarraitzen du", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
+  await i.galdetu("enciende la luz");
+  await i.elkarrizketaIrekita();
+  await i.orria.evaluate(() => {
+    document.getElementById("jarvis-ez").click();
+    document.getElementById("jarvis-galdera").value = "enciéndela ya";
+    document.getElementById("jarvis-formularioa").requestSubmit();
+  });
+  await i.txatean(/^enciéndela ya$/);
+  await i.elkarrizketaIrekita();
+  assert.equal((await i.mezuak()).filter((m) => m === "Vale, no envío nada.").length, 1);
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/Orden enviada/);
+  assert.equal(i.aginduak.length, 1);
+});
+
 proba("Galdera iraungia (>60 s) → 0 agindu", { gemini: geminiEkintza(piztuOiloargia) }, async (i) => {
   await i.galdetu("enciende la luz");
   await i.elkarrizketaIrekita();
@@ -392,6 +409,108 @@ proba("Eskaera arraroak: ez dagoen errelea, bi ekintza, iraupen okerra → elkar
   assert.equal(await i.elkarrizketa.evaluate((e) => e.open), false);
   await lo(ISILTASUNA_MS);
   assert.equal(i.aginduak.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Erabilera-errepasoa (2026-12-22): hesia eta ordutegi berria
+// ---------------------------------------------------------------------------
+
+proba("Hesia itzali denborarik gabe: lehenik desenchufar eta zenbat denbora; «una hora» → orduan galdera; «Sí» → 1 agindu", {
+  gemini: (() => {
+    const erantzunak = [0, 3600].map((iraupena_s) => txatEkintza([{ rele_id: "pastor", piztu: false, iraupena_s }]));
+    return (d) => (d.mota === "laburpena" ? laburpenaOndo() : erantzunak.shift());
+  })(),
+}, async (i) => {
+  await i.galdetu("apaga la valla");
+  await i.txatean(/desenchufa el energizador[^]*¿Cuánto tiempo apago Pastorea: 30 min, 1 h, 2 h o hasta que lo enciendas tú\?/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(await i.elkarrizketa.evaluate((e) => e.open), false, "denborarik gabe ez da baieztatzeko galderarik ireki behar");
+  await i.galdetu("una hora");
+  await i.elkarrizketaIrekita();
+  assert.match(await i.orria.locator("#jarvis-elkarrizketa-testua").innerText(), /apagar Pastorea durante 1 h;.*No toques el hilo sin desenchufar antes el energizador a mano\.$/s);
+  assert.equal(i.aginduak.length, 0);
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/El ESP32 lo ha confirmado: Pastorea apagado hasta las/, 15000);
+  assert.equal(i.aginduak.length, 1);
+  assert.match(i.aginduak[0].edukia, /^0 \d+ 3600$/);
+});
+
+proba("Hesia ukitzea: IAk app-etik itzaltzeko bakarrik badio, edo Google erorita badago, abisua kodeak jartzen du", {
+  gemini: (() => {
+    const erantzunak = [txatEkintzarik("Lo más seguro es apagar el Pastorea desde la app."), { status: 429, body: {} }];
+    return (d) => (d.mota === "laburpena" ? laburpenaOndo() : erantzunak.shift());
+  })(),
+}, async (i) => {
+  for (const galdera of ["voy a arreglar la valla, ¿qué hago?", "¿puedo tocar el hilo?"]) {
+    const aurretik = (await i.mezuak()).length;
+    await i.galdetu(galdera);
+    await i.orria.waitForFunction((n) => document.querySelectorAll("#jarvis-mezuak .jarvis__mezua--jarvis").length > n, aurretik / 2);
+    assert.ok((await i.mezuak()).at(-1).startsWith(HESI_ABISUA), galdera);
+  }
+});
+
+// Txabolako ordua + orduak → «HH:MM»
+const orduaGehi = (orduak) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Madrid" })
+  .format(Date.now() + orduak * 3600 * 1000);
+async function editoreanGorde(rele, piztu, itzali) {
+  await rele.locator(".editorea summary").click();
+  await rele.locator(".editorea__gehitu").click();
+  await rele.locator(".tartea__piztu").fill(piztu);
+  await rele.locator(".tartea__itzali").fill(itzali);
+  await rele.locator(".editorea__gorde").click();
+}
+
+proba("Ordutegi berria editoretik, errelea orain bestela: txartelak galdetzen du; «Orain piztu» → 1 agindu; «Utzi horrela» → 0", {}, async (i) => {
+  const luz = i.rele("Oilo argia");
+  await editoreanGorde(luz, orduaGehi(-1), orduaGehi(2));
+  await luz.locator(".rele__ordutegi-galdera").waitFor({ state: "visible" });
+  assert.match(await luz.locator(".rele__ordutegi-testua").innerText(), /orain piztuta egon beharko litzateke, baina itzalita dago/);
+  assert.doesNotMatch(await luz.locator(".rele__ordutegi-testua").innerText(), /hesia/);
+  assert.equal(i.aginduak.length, 1, "ordutegia bakarrik: errelea ez da berez aldatzen");
+  await luz.locator(".rele__ordutegi-bai").click(); // «Gorde»-ren ukitze bikoitza: ez du ezer egiten
+  await lo(650);
+  assert.equal(i.aginduak.length, 1);
+  await luz.locator(".rele__ordutegi-bai").click();
+  await luz.locator(".rele__ordutegi-galdera").waitFor({ state: "hidden" });
+  await i.testua(".rele:nth-of-type(2) .rele__egoera", /Piztuta/);
+  assert.equal(i.aginduak.length, 2);
+  assert.equal(i.aginduak[1].gaia, "txabola/agindua/oiloargi/egoera");
+  assert.match(i.aginduak[1].edukia, /^1 \d+$/);
+
+  // Hesia piztuta eta ordutegia 2 ordu barru: itzali beharko litzateke; «Utzi horrela» → ezer ez
+  const hesia = i.rele("Pastorea");
+  await editoreanGorde(hesia, orduaGehi(2), orduaGehi(3));
+  await hesia.locator(".rele__ordutegi-galdera").waitFor({ state: "visible" });
+  assert.match(await hesia.locator(".rele__ordutegi-testua").innerText(), /orain itzalita egon beharko litzateke.*abereak atera daitezke/);
+  await hesia.locator(".rele__ordutegi-ez").click();
+  await hesia.locator(".rele__ordutegi-galdera").waitFor({ state: "hidden" });
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 3, "hesiaren ordutegia bakarrik");
+  assert.match(await hesia.locator(".rele__egoera").innerText(), /Piztuta/);
+});
+
+proba("Ordutegi berria JARVIS-ekin, hesia itzalita: baieztatu ondoren berak galdetzen du; ukitze bikoitzak ez du hesia pizten", {
+  gemini: (d) => (d.mota === "laburpena" ? laburpenaOndo() : txatEkintza([{
+    rele_id: "pastor", iraupena_s: 0, ordutegia: { gaituta: true, mota: "franjak", tarteak: [{ piztu: orduaGehi(-1), itzali: orduaGehi(2) }] },
+  }])),
+}, async (i) => {
+  await i.rele("Pastorea").locator(".rele__goia .etengailua").click();
+  await i.testua(".rele:nth-of-type(1) .rele__egoera", /Itzalita/);
+  await i.galdetu("pon el pastor con este horario");
+  await i.elkarrizketaIrekita();
+  await i.orria.click("#jarvis-bai");
+  await i.orria.waitForFunction(() => /^Según el horario nuevo/.test(document.getElementById("jarvis-elkarrizketa-testua").textContent)
+    && document.getElementById("jarvis-elkarrizketa").open);
+  await i.orria.click("#jarvis-bai"); // aurreko «Sí»-ren bigarren ukitzea
+  assert.match(await i.orria.locator("#jarvis-elkarrizketa-testua").innerText(), /Pastorea debería estar encendido ahora, y está apagado\..*Ojo: la valla tendrá corriente\.$/s);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 2, "itzaltzea eta ordutegia: hesia ez da berez piztu behar");
+  assert.equal(await i.rele("Pastorea").locator(".rele__ordutegi-galdera").isVisible(), false, "JARVIS-ek galdetzen badu, txartelak ez");
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/El ESP32 lo ha confirmado: Pastorea encendido\./, 15000);
+  assert.equal(i.aginduak.length, 3);
+  assert.equal(i.aginduak[2].gaia, "txabola/agindua/pastor/egoera");
+  assert.match(i.aginduak[2].edukia, /^1 \d+$/);
 });
 
 // ---------------------------------------------------------------------------
