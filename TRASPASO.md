@@ -4,7 +4,7 @@
 
 ## Dónde estamos
 
-Los puntos 1 a 8 de la lista de mejoras (`C:\Workspace\ESP32\Txabola_03_repaso\LISTA.md`) están **grabados en la placa y publicados en la app (`txabola-11`)** desde el 2026-12-24.
+Los puntos 1 a 8 de la lista de mejoras (`C:\Workspace\ESP32\Txabola_03_repaso\LISTA.md`) están **grabados en la placa y publicados en la app (`txabola-11`; ahora `txabola-12`)** desde el 2026-12-24.
 
 ## Siguiente paso
 
@@ -26,6 +26,9 @@ La estimación solo se enseña: **nunca se usa para mandar órdenes**. No sabe s
 
 ## Comprobado
 
+- **JARVIS en el iPhone (Peru, 2026-12-24):** voz, respuestas con Gemini real y orden completa (pregunta, «Sí» y confirmación de la placa). Le convence. El punto naranja del micrófono: dice que no es un problema.
+- **Prueba corregida:** «Hesia ukitzea» de `probak/jarvis_e2e.mjs` fallaba a ratos porque tomaba el saludo por la respuesta. No era un fallo de la app.
+- **En la cuadra (Peru, 2026-12-24):** la placa con su alimentación, los dos relés desde la app, y la valla encendida con el energizador enchufado y dando impulsos. Antes, por el puerto serie: memoria conservada, hora de internet y conexión a EMQX.
 - **PC:** `sh probak/denak.sh` → 6 pruebas del firmware y 232 de la app, bien.
 - **Navegador:** `sh probak/nabigatzailea.sh` → 30 bien, 2 saltadas (capturas opcionales). Repaso de uso (`probak/erabilera.mjs`) leído y con capturas. Actualización de la app (`probak/sw_proba.mjs`), bien.
 - **El firmware compila** (en la madrugada): 1 141 016 bytes (87 %), RAM 18 %.
@@ -37,16 +40,15 @@ La estimación solo se enseña: **nunca se usa para mandar órdenes**. No sabe s
 | Sitio | Versión | Cómo se mira |
 |---|---|---|
 | Placa | La nueva, grabada el 2026-12-24 a las 14:07 | En el registro salen «eskuz piztu da» y «ordutegiak piztu du» |
-| App publicada | `txabola-11` | Al pie de la app |
+| App publicada (el móvil se actualiza solo) | `txabola-12`: el humor de JARVIS no contradice los datos | Al pie de la app |
 | Esta carpeta | Lo mismo, en un commit | `git status` |
 
 ## Sin probar
 
-- En la placa solo se ha comprobado el arranque: memoria conservada, hora de internet y conexión a EMQX. Los relés no se han movido con el programa nuevo.
+- En la placa: el horario con un temporizador en marcha, el recordatorio de las 6 h y el registro agrupado, con uso real.
 - En el iPhone, mirar: el teclado encima del chat, el micrófono, y si se lee al sol.
-- JARVIS con Gemini de verdad y con la voz (`probak/jarvis_gemini_benetan.mjs`; gasta cupo gratis, 15 preguntas por minuto).
 - El humor improvisado (idea en `LISTA.md`): sin hacer.
-- Wifi de la cuadra: sigue fallando; pruebas antes de comprar nada.
+- Wifi de la cuadra: sigue fallando (15 cortes la mañana del 2026-12-24, reales según Peru); pruebas antes de comprar nada.
 
 ## Hardware y seguridad
 

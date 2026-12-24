@@ -451,9 +451,12 @@ proba("Hesia ukitzea: IAk app-etik itzaltzeko bakarrik badio, edo Google erorita
   })(),
 }, async (i) => {
   for (const galdera of ["voy a arreglar la valla, ¿qué hago?", "¿puedo tocar el hilo?"]) {
-    const aurretik = await i.orria.locator("#jarvis-mezuak .jarvis__mezua--jarvis").count();
     await i.galdetu(galdera);
-    await i.orria.waitForFunction((n) => document.querySelectorAll("#jarvis-mezuak .jarvis__mezua--jarvis").length > n, aurretik);
+    // Ez zenbatu mezuak: agurra ere JARVISen mezua da eta erantzunaren lekuan har zitekeen. «Pensando» kendu arte itxaron
+    await i.orria.waitForFunction((g) => {
+      const li = [...document.querySelectorAll("#jarvis-mezuak li")];
+      return li.some((x) => x.textContent === g) && !li.some((x) => x.matches(".jarvis__mezua--zain")) && li.at(-1).matches(".jarvis__mezua--jarvis");
+    }, galdera);
     assert.ok((await i.mezuak()).at(-1).startsWith(HESI_ABISUA), galdera);
   }
 });
