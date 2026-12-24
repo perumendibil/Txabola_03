@@ -173,6 +173,7 @@ export function erregistroaTestua(gertaerak) {
     bertsioa: JSON_BERTSIOA,
     gertaerak: gertaerak.map((g) => ({
       ordua_s: g.ordua_s, abiaraztea: g.abiaraztea, piztuta_s: g.piztuta_s, mota: g.mota, xehetasuna: g.xehetasuna, iraupena_s: g.iraupena_s,
+      kopurua: g.kopurua ?? 1, // firmwareak etenak biltzen ditu; simulagailuak ez du etenik sortzen
     })),
   });
 }
@@ -330,6 +331,10 @@ export function sortu({ url, erabiltzailea, pasahitza, atzerapena_ms = ATZERAPEN
       rele.piztuta = agindua.piztu;
       gertaeraGehitu("tenporizadorea_hasi", agindua.releIndizea, agindua.iraupena_s);
     } else {
+      // Firmwarean bezala: benetako aldaketak bakarrik apuntatzen dira (tenporizadorea kentzea ere bada)
+      if (rele.tenp !== null || rele.piztuta !== agindua.piztu) {
+        gertaeraGehitu(agindua.piztu ? "eskuz_piztu" : "eskuz_itzali", agindua.releIndizea, 0);
+      }
       rele.tenp = null; // eskuzko agindu batek tenporizadorea bertan behera uzten du
       rele.piztuta = agindua.piztu;
     }

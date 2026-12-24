@@ -20,7 +20,9 @@ constexpr const char* GAKOA_MOTIBOA = "A_motiboa";
 
 // Erregistroaren blob-a: [bertsioa][Erregistroa struct-a byteetan]. struct-a aldatzen bada, tamainak
 // edo bertsioak ez du bat egingo eta erregistroa hutsik hasiko da (informazioa da, ez da kritikoa).
-constexpr uint8_t ERREGISTRO_GORDEA_BERTSIOA = 1;
+// v2: Gertaera.kopurua, v1-eko struct-aren byte huts batean. Beraz v1 irakur daiteke, kopurua = 1 jarrita (erregistroa_irakurri).
+constexpr uint8_t ERREGISTRO_GORDEA_BERTSIOA = 2;
+static_assert(sizeof(Gertaera) == 24, "Gertaera-ren tamaina aldatu da: v1 eta v2-ko erregistroak ezin dira memcpy-z irakurri");
 constexpr size_t ERREGISTRO_GORDEA_BYTE = 1 + sizeof(Erregistroa);
 
 // Erreleko blob-aren irakurketa-bufferra: RELE_GORDEA_BYTE (v2: 55; v1: 28, ere irakurtzen da) baino handiagoa, bertsio berriagoak ere sartzeko
@@ -150,7 +152,7 @@ bool erregistroa_irakurri(Erregistroa* irteera) {
         Serial.println("BILTEGIA: ezin da erregistroa irakurri. Begiratu: flasha. Erregistro hutsarekin jarraitzen da.");
         return false;
     }
-    if (byteak[0] != ERREGISTRO_GORDEA_BERTSIOA) {
+    if (byteak[0] != 1 && byteak[0] != ERREGISTRO_GORDEA_BERTSIOA) {
         Serial.printf("BILTEGIA: gordetako erregistroaren bertsioa (%u) ez da %u. Erregistro hutsarekin hasten da.\n",
                       (unsigned)byteak[0], (unsigned)ERREGISTRO_GORDEA_BERTSIOA);
         return true;
@@ -160,6 +162,9 @@ bool erregistroa_irakurri(Erregistroa* irteera) {
     if (irteera->kopurua > ERREGISTRO_LUZERA || irteera->hasiera >= ERREGISTRO_LUZERA) {
         Serial.println("BILTEGIA: gordetako erregistroa hautsita dago (indize okerrak). Erregistro hutsarekin hasten da.");
         *irteera = Erregistroa{};
+    }
+    if (byteak[0] == 1) {
+        for (Gertaera& g : irteera->gertaerak) { g.kopurua = 1; }   // v1-ean byte hori zaborra izan daiteke
     }
     return true;
 }

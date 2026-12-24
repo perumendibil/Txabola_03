@@ -32,6 +32,18 @@ test("14 wifi_etena 02:00etatik 04:00etara (Madrilen) -> puntu bakarra, adi", ()
   assert.match(l.testua, /^Adi: /);
 });
 
+test("firmwareak bildutako etenak: kopurua batzen da (3 = adi), eta errele-aldaketak informazioa dira", () => {
+  const l = laburtu([{ ...g("mqtt_etena", s(1), -4), kopurua: 2 }]);
+  assert.equal(l.maila, "ondo");
+  assert.match(l.testua, /Zerbitzariarekiko konexioa 2 aldiz eten da/);
+  const adi = laburtu([{ ...g("mqtt_etena", s(1), -4), kopurua: 2 }, g("mqtt_etena", s(2), -3)]);
+  assert.equal(adi.puntuak[0].kopurua, 3);
+  assert.equal(adi.maila, "adi");
+  const e = laburtu([g("eskuz_itzali", s(3), 0), g("ordutegiak_piztu", s(4), 1)]);
+  assert.equal(e.maila, "ondo");
+  assert.match(e.testua, /Pastorea eskuz itzali da \(04:00\)\. Oilo argia ordutegiak piztu du/);
+});
+
 test("erregistro hutsa -> «Dena ondo»", () => {
   const l = laburtu([]);
   assert.equal(l.maila, "ondo");
@@ -156,12 +168,12 @@ test("probak/datuak/erregistroa.json eta egoera.json: kontratuko adibidea", () =
   assert.ok(erreg.ok && egoera.ok);
   const orain_ms = egoera.datuak.ordua_s * 1000;
   const l = gertaerakLaburtu(erreg.datuak.gertaerak, { egoera: egoera.datuak, freskoa: true, linean: true }, orain_ms);
-  assert.equal(l.osoa, true); // 12 gertaera bakarrik
+  assert.equal(l.osoa, true); // 14 gertaera bakarrik
   assert.equal(l.maila, "adi");
   const motak = l.puntuak.map((p) => p.mota).sort();
   // Leihoan (azken 24 h): ordurik gabeko 2 gertaerak (berrabiaraztea 1. motiboarekin eta memoria errorea) eta azken berrabiaraztea,
-  // ordua lortu da eta tenporizadorea hasi/amaitu. Wifi eta MQTT eten zaharrak kanpo daude.
-  assert.deepEqual(motak, ["abiaraztea", "abiaraztea", "biltegi_errorea", "ordua_lortua", "tenporizadorea_amaitu", "tenporizadorea_hasi"]);
+  // ordua lortu da, tenporizadorea hasi/amaitu eta bi errele-aldaketa. Wifi eta MQTT eten zaharrak kanpo daude.
+  assert.deepEqual(motak, ["abiaraztea", "abiaraztea", "biltegi_errorea", "eskuz_itzali", "ordua_lortua", "ordutegiak_piztu", "tenporizadorea_amaitu", "tenporizadorea_hasi"]);
   assert.equal(l.puntuak.find((p) => p.mota === "tenporizadorea_hasi").releId, "pastor");
   assert.ok(l.testua.startsWith("Adi: "));
 });

@@ -42,6 +42,22 @@ bool tenporizadorea_ondoren(const Tenporizadorea& t, const Ordutegia& o, const K
     return t.aurreko_piztuta;
 }
 
+void ordutegi_berria_ezarri(Tenporizadorea* t, Ordutegia* o, bool* piztuta, int64_t* azken_aldaketa_s, const Ordutegia& berria,
+                            int64_t orain_s, const Kokapena& k) {
+    bool* egoera = t->aktiboa ? &t->aurreko_piztuta : piztuta;
+    const Ekintza zaharrarena = ordutegia_ebaluatu(*o, orain_s, t->aktiboa ? t->aurreko_aldaketa_s : *azken_aldaketa_s, k);
+    if (zaharrarena != Ekintza::EZER_EZ) { *egoera = (zaharrarena == Ekintza::PIZTU); }
+    *o = berria;
+    *azken_aldaketa_s = orain_s;
+    if (t->aktiboa) { t->aurreko_aldaketa_s = orain_s; }
+}
+
+bool itzalita_ahaztuta(const Tenporizadorea& t, const Ordutegia& o, int64_t orain_s, const Kokapena& k) {
+    if (t.aktiboa) { return false; }
+    // ALDAKETA_EZEZAGUNA-rekin ordutegiaren azken aldaketa itzultzen du beti: ordutegiak orain nahi duena.
+    return ordutegia_ebaluatu(o, orain_s, ALDAKETA_EZEZAGUNA, k) != Ekintza::ITZALI;
+}
+
 void tenporizadorea_utzi(Tenporizadorea* t) {
     t->aktiboa = false;
 }

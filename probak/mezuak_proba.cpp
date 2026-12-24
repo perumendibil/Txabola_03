@@ -168,7 +168,7 @@ static void egoera_kasu_txarra_proba() {
 
 static Gertaera gertaera(int64_t ordua_s, uint32_t abiaraztea, uint32_t piztuta_s, GertaeraMota mota, int16_t xehetasuna,
                          uint32_t iraupena_s) {
-    return Gertaera{ordua_s, abiaraztea, piztuta_s, mota, xehetasuna, iraupena_s};
+    return Gertaera{ordua_s, abiaraztea, piztuta_s, mota, 1, xehetasuna, iraupena_s};
 }
 
 static void erregistroa_probak() {
@@ -182,7 +182,8 @@ static void erregistroa_probak() {
     erregistroa_gehitu(&e, gertaera(1797300000, 1, 0, GertaeraMota::LEHENETSIA, 0, 0));
     erregistroa_gehitu(&e, gertaera(1797300000, 1, 0, GertaeraMota::LEHENETSIA, 1, 0));
     erregistroa_gehitu(&e, gertaera(1797300004, 1, 4, GertaeraMota::ORDUA_LORTUA, 0, 0));
-    erregistroa_gehitu(&e, gertaera(1797340000, 1, 40000, GertaeraMota::MQTT_ETENA, -3, 95));
+    erregistroa_gehitu(&e, gertaera(1797340000, 1, 40000, GertaeraMota::MQTT_ETENA, -3, 45));
+    erregistroa_gehitu(&e, gertaera(1797341000, 1, 41000, GertaeraMota::MQTT_ETENA, -3, 50));   // aurrekoarekin biltzen da: kopurua 2, 95 s
     erregistroa_gehitu(&e, gertaera(1797390000, 1, 90000, GertaeraMota::WIFI_ETENA, 201, 2400));
     erregistroa_gehitu(&e, gertaera(-1, 2, 0, GertaeraMota::ABIARAZTEA, 1, 0));
     erregistroa_gehitu(&e, gertaera(-1, 2, 0, GertaeraMota::BILTEGI_ERROREA, 0, 0));
@@ -190,6 +191,8 @@ static void erregistroa_probak() {
     erregistroa_gehitu(&e, gertaera(1797482005, 3, 5, GertaeraMota::ORDUA_LORTUA, 0, 0));
     erregistroa_gehitu(&e, gertaera(1797490000, 3, 8000, GertaeraMota::TENPORIZADOREA_HASI, 0, 3600));
     erregistroa_gehitu(&e, gertaera(1797493600, 3, 11600, GertaeraMota::TENPORIZADOREA_AMAITU, 0, 3600));
+    erregistroa_gehitu(&e, gertaera(1797494000, 3, 12000, GertaeraMota::ORDUTEGIAK_PIZTU, 1, 0));
+    erregistroa_gehitu(&e, gertaera(1797495000, 3, 13000, GertaeraMota::ESKUZ_ITZALI, 0, 0));
 
     size_t n = erregistroa_json_idatzi(bufferra, sizeof(bufferra), e);
     EGIAZTATU(n == n_fitxategia);
@@ -622,6 +625,8 @@ static void kodeak_probak() {
     EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::BILTEGI_ERROREA), "biltegi_errorea") == 0);
     EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::TENPORIZADOREA_HASI), "tenporizadorea_hasi") == 0);
     EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::TENPORIZADOREA_AMAITU), "tenporizadorea_amaitu") == 0);
+    EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::ESKUZ_PIZTU), "eskuz_piztu") == 0);
+    EGIAZTATU(strcmp(gertaera_mota_testua(GertaeraMota::ORDUTEGIAK_ITZALI), "ordutegiak_itzali") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(0), "ezezaguna") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(1), "argindarra") == 0);
     EGIAZTATU(strcmp(abiarazte_motiboa_testua(2), "softwarea") == 0);

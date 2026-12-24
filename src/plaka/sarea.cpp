@@ -118,7 +118,7 @@ void sarea_hasieratu() {
     if (!WiFi.mode(WIFI_STA)) {
         Serial.println("Wifia: ezin da STA moduan jarri (WiFi.mode huts). Memoria nahikoa dagoen begiratu.");
     }
-    // Berrabiaraztea zaintza-moduluak erabakitzen du (60 s-ro). OHARRA: Arduino-ESP32 3.3.12-k lehen etenaren
+    // Berrabiaraztea zaintza-moduluak erabakitzen du (KONEXIO_SAIAKERA_TARTE_MS). OHARRA: Arduino-ESP32 3.3.12-k lehen etenaren
     // ondoren BETI saiatzen da behin berriro, autoreconnect false izan arren (STA.cpp:139-150, first_connect).
     WiFi.setAutoReconnect(false);
     WiFi.onEvent(wifi_gertaera, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);

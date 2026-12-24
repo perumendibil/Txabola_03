@@ -169,6 +169,53 @@ static void piztea_ez_da_abisatzen() {
     EGIAZTATU(tenporizadorea_ebaluatu(&t, &piztuta, &azken, false, t.amaiera_s) == TenporizadoreEkintza::AMAITU);
 }
 
+// 2026-12-23ko repasoa: 10:00etan «itzali 1 h», 10:10ean ordutegi berria 22:00-06:00. 11:00etan piztuta (lehen, 22:00etan).
+static void ordutegi_berria_tenporizadorearekin() {
+    bool piztuta = true;
+    int64_t azken = negua(-5, 12, 0);   // duela 5 egunetik piztuta
+    Tenporizadorea t = {};
+    tenporizadorea_hasi(&t, &piztuta, &azken, false, negua(0, 10, 0), 3600);
+    Ordutegia gauez = ordutegia(true);
+    gauez.tarteak[0] = Tartea{22 * 60, 6 * 60};
+    Ordutegia o = ordutegia(false);
+    ordutegi_berria_ezarri(&t, &o, &piztuta, &azken, gauez, negua(0, 10, 10), KOKAPENA);
+    EGIAZTATU(o.gaituta && t.aktiboa && !piztuta && tenporizadorea_ondoren(t, o, KOKAPENA));
+    EGIAZTATU(tenporizadorea_ebaluatu(&t, &piztuta, &azken, true, negua(0, 11, 0)) == TenporizadoreEkintza::AMAITU);
+    EGIAZTATU(piztuta && ordutegia_ebaluatu(o, negua(0, 11, 0), azken, KOKAPENA) == Ekintza::EZER_EZ);
+    EGIAZTATU(ordutegia_ebaluatu(o, negua(1, 6, 0), azken, KOKAPENA) == Ekintza::ITZALI);   // hurrengo aldaketa bai
+
+    // Ordutegi zaharrak tenporizadorearen bitartean piztu behar zuen (22:00): berria 22:30ean gordetzeak ez du hori galtzen.
+    piztuta = false;
+    azken = negua(1, 6, 0);
+    tenporizadorea_hasi(&t, &piztuta, &azken, false, negua(1, 21, 0), 7200);
+    Ordutegia berria = gauez;
+    berria.tarteak[0].piztu_min = 21 * 60 + 30;
+    ordutegi_berria_ezarri(&t, &o, &piztuta, &azken, berria, negua(1, 22, 30), KOKAPENA);
+    EGIAZTATU(!piztuta && t.aurreko_piztuta && t.aurreko_aldaketa_s == negua(1, 22, 30));
+
+    // Tenporizadorerik gabe: buklea 22:00etan blokeatuta egon bada eta agindua ebaluazioa baino lehen badator, piztea ez da galtzen.
+    Tenporizadorea hutsa = {};
+    o = gauez;
+    piztuta = false;
+    azken = negua(1, 6, 0);
+    ordutegi_berria_ezarri(&hutsa, &o, &piztuta, &azken, berria, negua(1, 22, 0) + 10, KOKAPENA);
+    EGIAZTATU(piztuta && azken == negua(1, 22, 0) + 10 && !hutsa.aktiboa && hutsa.aurreko_aldaketa_s == 0);
+    // Aldaketarik ez badago zain, egoera ez da ukitzen.
+    piztuta = false;
+    ordutegi_berria_ezarri(&hutsa, &o, &piztuta, &azken, gauez, negua(1, 23, 0), KOKAPENA);
+    EGIAZTATU(!piztuta && azken == negua(1, 23, 0));
+}
+
+static void ahaztuta_proba() {
+    Tenporizadorea t = {};
+    EGIAZTATU(itzalita_ahaztuta(t, ordutegia(false), negua(0, 12, 0), KOKAPENA));   // ordutegirik gabe
+    EGIAZTATU(itzalita_ahaztuta(t, ordutegia(true), negua(0, 12, 0), KOKAPENA));    // 07:00-21:00: piztuta egon beharko luke
+    EGIAZTATU(!itzalita_ahaztuta(t, ordutegia(true), negua(0, 22, 0), KOKAPENA));   // ordutegiak itzalita nahi du
+    EGIAZTATU(itzalita_ahaztuta(t, ordutegia(true), -1, KOKAPENA));                 // ordurik gabe: abisatu, badaezpada
+    t.aktiboa = true;
+    EGIAZTATU(!itzalita_ahaztuta(t, ordutegia(false), negua(0, 12, 0), KOKAPENA));  // tenporizadoreak piztuko du
+}
+
 static void utzi_proba() {
     bool piztuta = true;
     int64_t azken = negua(0, 8, 0);
@@ -190,6 +237,8 @@ int main() {
     aurretiazko_abisua();
     iraupen_laburra();
     piztea_ez_da_abisatzen();
+    ordutegi_berria_tenporizadorearekin();
+    ahaztuta_proba();
     utzi_proba();
     printf("tenporizadorea: proba guztiak ondo\n");
     return 0;

@@ -8,17 +8,19 @@ import {
   ordutegiaBalidatu, releAgindua, ordutegiAgindua, zainDaudenakEguneratu, saioaBalidatu,
   TENPORIZADORE_MIN_S, TENPORIZADORE_MAX_S, releAldaketaBaimenduta, ordutegiAldaketaBaimenduta,
 } from "./logika.mjs";
-import { BROKER_URL, konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu } from "./sarea.mjs";
+import { BROKER_URL, konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu, azkenEgoeraGorde, azkenEgoeraKargatu } from "./sarea.mjs";
 import {
   EGUN_MINUTUAK, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta, ordutegiakAldatuBehar,
   leihoZatiak, tenporizadoreTartea, gaurkoLeihoak, txabolakoOrdua, TXABOLA_ZONA, tenporizadoreTestua, EGUN_LABURDURAK, EGUN_IZENAK,
   iraupenaTestua, duelaTestua, zenbakiaTestua,
-  gertaeraTestua, ERANTZUN_TESTUAK,
+  gertaeraTestua, ERANTZUN_TESTUAK, estimazioTestua, egoeraXehetasuna,
 } from "./aurkezpena.mjs";
 import { jarvisHasi } from "./jarvis-pantaila.js";
 
 const ARRAKASTA_MEZUA_MS = 5000; // «Ordutegia gordeta» bezalako mezuak zenbat irauten duten
 const UKITZE_BIKOITZA_MS = 600;    // agertu berri den «Orain piztu/itzali» botoiak ez du lehenago jaramonik egiten
+
+const BEGIRATZEN_MS = 4000;        // irekitzean edo eten labur batean, «ez dakigu» eta alertak erakutsi aurretik
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,9 +37,12 @@ const app = {
   egoeraAtxikia: true,
   egoeraJasoa_ms: 0,
   egoeraErrorea: "",
+  azkenEgoera: azkenEgoeraKargatu(), // aurreko saiokoa: gailuaren berririk iritsi arte marrazteko bakarrik, inoiz ez aginduetarako
+  ezDakigunetik_ms: null,    // noiztik ez dakigun erreleen egoera; null: badakigu
   erlojuAldea_ms: null,      // gailuaren erlojua − mugikorrarena; zuzenean (ez atxikia) jasotako egoeretatik bakarrik
   erregistroa: null,
   zainak: [],                // bidalitako aginduak, baieztapenaren zain (logika.mjs: zainDaudenakEguneratu)
+  baztertua: null,           // gailuak baztertutako azken agindua: { releId, ordutegia, errorea, noiz_ms }
   mezuak: new Map(),         // releId → { mota: "errorea" | "isila", testua, iraungi_ms? }
   editoreMezuak: new Map(),  // releId → { mota, testua }
   ordutegiGalderak: new Set(), // releId: hemendik gordetako ordutegi berria; errelea orain aldatu ala ez galdetzeko
@@ -109,6 +114,8 @@ function irten() {
   if (app.bezeroa) deskonektatu(app.bezeroa);
   app.bezeroa = null;
   app.konexioa = "deskonektatuta";
+  app.azkenEgoera = null;
+  $("itzali-galdera").close();
 }
 
 // ---------------------------------------------------------------------------
@@ -123,6 +130,7 @@ function mezuaJaso(gaia, testua, atxikia) {
       app.egoeraAtxikia = atxikia;
       app.egoeraJasoa_ms = Date.now();
       app.egoeraErrorea = "";
+      azkenEgoeraGorde(testua);
       // Atxikia ez denean bakarrik: atxikiak minutu bat izan dezake eta erlojuen aldea faltsutuko luke
       if (!atxikia && e.datuak.ordua_s !== null) app.erlojuAldea_ms = e.datuak.ordua_s * 1000 - app.egoeraJasoa_ms;
       // Egoera berriak agintzen du: «ez du baieztatu» mezuak ez dira gehiago egiazkoak (agindua beranduago bete bada ere)
@@ -154,6 +162,7 @@ function erantzunaKudeatu({ gaia, errorea }) {
   const zaina = app.zainak.find((z) => z.releId === releId && Boolean(z.ordutegia) === ordutegia);
   if (!zaina) return;
   app.zainak = app.zainak.filter((z) => z !== zaina);
+  app.baztertua = { releId, ordutegia, errorea, noiz_ms: Date.now() }; // JARVIS-ek arrazoia esan dezan
   const testua = ERANTZUN_TESTUAK[errorea] ?? `Gailuak agindua baztertu du (${errorea}).`;
   if (ordutegia) app.editoreMezuak.set(releId, { mota: "errorea", testua });
   else app.mezuak.set(releId, { mota: "errorea", testua });
@@ -211,7 +220,7 @@ function bidalketaErrorea(err) {
 // Baimenak behar duena (logika.mjs: ikuspegia). Marrazketak segundoro eguneratzen du «freskoa»: hemen berriz kalkulatzen da.
 function ikuspegia() {
   const freskoa = app.egoera ? egoeraFreskoa(app.egoera, app.egoeraAtxikia, app.egoeraJasoa_ms, Date.now()) : false;
-  return { egoera: app.egoera, erregistroa: app.erregistroa, freskoa, linean: gailuaLinean(), zainak: app.zainak };
+  return { egoera: app.egoera, erregistroa: app.erregistroa, freskoa, linean: gailuaLinean(), zainak: app.zainak, baztertua: app.baztertua };
 }
 
 // iraupena_s > 0: tenporizadorea (egoera hori denbora horretan, gero aurrekora). 0: agindu arrunta (tenporizadorea bertan behera).
@@ -390,22 +399,35 @@ function marraztu() {
   const freskoa = egoera ? egoeraFreskoa(egoera, app.egoeraAtxikia, app.egoeraJasoa_ms, orain) : false;
   const linean = gailuaLinean();
 
-  // Goiburua: aplikazioaren konexioa
-  atributua($("konexioa"), "data-egoera", app.konexioa);
-  testua($("konexioa-testua"), app.konexioa === "errorea"
-    ? `Errorea: ${app.konexioXehetasuna}` : KONEXIO_TESTUAK[app.konexioa] ?? app.konexioa);
+  // Goiburua: gailua nola dagoen (aplikazioa konektatuta egotea ez da nahikoa: gailua erorita egon daiteke)
+  const [goiMaila, goiTestua] = app.konexioa === "errorea" ? ["txar", `Errorea: ${app.konexioXehetasuna}`]
+    : app.konexioa !== "konektatuta" ? [app.konexioa === "konektatzen" ? "zain" : "txar", KONEXIO_TESTUAK[app.konexioa] ?? app.konexioa]
+      : app.gailua === "0" ? ["txar", "Gailuak ez du erantzuten"]
+        : app.gailua === null || !egoera ? ["zain", "Gailuaren zain…"]
+          : freskoa ? ["ondo", "Gailua linean"] : ["txar", "Datu zaharrak"];
+  atributua($("konexioa"), "data-egoera", goiMaila);
+  testua($("konexioa-testua"), goiTestua);
 
   // Zergatik ez dakigun erreleen egoera (lehen arrazoia bakarrik): luzea gailuaren atalean, laburra errele bakoitzean
   const adina = egoerarenAdina_s(orain);
   const duela = adina === null ? "noizkoak diren jakin gabe" : duelaTestua(adina);
-  const [ezDakigu, ezDakiguLaburra] = app.konexioa !== "konektatuta" ? ["Aplikazioa ez dago konektatuta.", "Aplikazioa konektatu gabe."]
+  const [ezDakigu, ezDakiguLaburra] = app.konexioa !== "konektatuta" ? ["Aplikazioa ez dago konektatuta: begiratu mugikorraren interneta. Aginduak ez lirateke iritsiko.", "Aplikazioa konektatu gabe."]
     : app.gailua === "0" ? ["Gailua lineaz kanpo dago: aginduak ez lirateke iritsiko.", "Gailua lineaz kanpo."]
       : app.gailua === null || !egoera ? ["Gailuaren berririk ez oraindik.", "Gailuaren berririk ez."]
         : !freskoa ? [`Gailuaren azken datuak ${duela} jaso dira.`, `Datu zaharrak (${duela}).`]
           : ["", ""];
 
-  gailuaMarraztu(egoera, freskoa, ezDakigu, adina, orain);
-  releakMarraztu(egoera, freskoa, linean, ezDakiguLaburra, orain);
+  if (!ezDakigu) app.ezDakigunetik_ms = null;
+  else app.ezDakigunetik_ms ??= orain;
+  const begiratzen = ezDakigu !== "" && app.gailua !== "0" && orain - app.ezDakigunetik_ms < BEGIRATZEN_MS;
+  const goikoa = $("goiko-oharra");
+  goikoa.hidden = ezDakigu === "" || begiratzen;
+  testua(goikoa, ezDakigu + (app.gailua === "0" && adina !== null ? ` Azken datuak: ${duela}.` : ""));
+
+  gailuaMarraztu(egoera, freskoa, adina, orain);
+  // Egoerarik gabe (internetik gabe ireki da), aurreko saiokoarekin marrazten dira txartelak: ezezagun, baina estimazioarekin
+  releakMarraztu(egoera ?? app.azkenEgoera, freskoa, linean, ezDakiguLaburra, orain, begiratzen);
+  itzaliGalderaMarraztu(orain);
   sentsoreakMarraztu(egoera, freskoa);
   gertaerakMarraztu(egoera);
   jarvis.eguneratu();
@@ -420,7 +442,7 @@ function egoerarenAdina_s(orain) {
   return null;
 }
 
-function gailuaMarraztu(egoera, freskoa, ezDakigu, adina, orain) {
+function gailuaMarraztu(egoera, freskoa, adina, orain) {
   const konektatuta = app.konexioa === "konektatuta";
   testua($("gailua-egoera"), !konektatuta || app.gailua === null ? "Ez dakigu" : app.gailua === "1" ? "Linean" : "Lineaz kanpo");
   atributua($("gailua-egoera"), "data-ohartu", konektatuta && app.gailua === "0");
@@ -445,7 +467,6 @@ function gailuaMarraztu(egoera, freskoa, ezDakigu, adina, orain) {
 
   const oharrak = [];
   if (app.egoeraErrorea) oharrak.push("Gailuaren mezua ezin da irakurri: agian aplikazioa eguneratu behar da.");
-  if (ezDakigu && konektatuta && app.gailua !== null) oharrak.push(ezDakigu);
   if (egoera && ordua === null) {
     oharrak.push("Gailuak ez du ordurik: ordua lortu arte ez ditu ordutegiak betetzen, eta piztea bakarrik onartzen du.");
   }
@@ -455,7 +476,7 @@ function gailuaMarraztu(egoera, freskoa, ezDakigu, adina, orain) {
   $("biltegi-oharra").hidden = !(egoera?.biltegi_errorea && freskoa);
 }
 
-function releakMarraztu(egoera, freskoa, linean, ezDakigu, orain) {
+function releakMarraztu(egoera, freskoa, linean, ezDakigu, orain, begiratzen) {
   const edukiontzia = $("releak");
   if (!egoera) {
     if (app.txartelenGakoa !== "hutsik") {
@@ -482,21 +503,39 @@ function releakMarraztu(egoera, freskoa, linean, ezDakigu, orain) {
   for (const rele of egoera.releak) {
     txartelaMarraztu(app.txartelak.get(rele.id), rele, releErakusteko(egoera, freskoa, linean, rele.id),
       linean && egoera.ordua_s !== null, ezDakigu || (egoera.ordua_s === null ? "Gailuak ez du ordurik: piztu bakarrik daiteke." : ""),
-      tarteMax, orain, linean && egoera.ordua_s === null);
+      tarteMax, orain, linean && egoera.ordua_s === null, begiratzen, egoera);
   }
 }
 
 // piztuBakarrik: gailua linean baina ordurik gabe; etengailua itzalita dagoenean bakarrik ireki daiteke (pizteko)
-function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain, piztuBakarrik = false) {
+function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain, piztuBakarrik, begiratzen, egoera) {
   const zaina = app.zainak.find((z) => z.releId === rele.id && !z.ordutegia);
   const mezua = app.mezuak.get(rele.id);
 
   testua(t.izena, rele.izena);
   atributua(t.erroa, "data-erakutsi", zaina ? "zain" : erakutsi);
   testua(t.egoera, zaina ? (zaina.piztu ? "Pizten…" : "Itzaltzen…")
-    : erakutsi === "piztuta" ? "Piztuta" : erakutsi === "itzalita" ? "Itzalita" : "Ez dakigu");
+    : erakutsi === "piztuta" ? "Piztuta" : erakutsi === "itzalita" ? "Itzalita" : begiratzen ? "Begiratzen…" : "Ez dakigu");
+  // Berririk gabe: azken egoera, tenporizadorea eta ordutegia kontuan hartuta nola egon beharko litzatekeen (alerta, ez egoera)
+  const estimazioa = !zaina && erakutsi === "ezezaguna" && !begiratzen
+    ? estimazioTestua(rele, egoera.ordua_s, gailuarenOrain(orain), app.konexioa === "konektatuta" && app.gailua === "0") : "";
+  if (t.estimazioa.textContent !== estimazioa) {
+    // Esaldiko hitz nagusia (PIZTUTA / ITZALITA) handiago, begi-kolpe batean irakurtzeko
+    t.estimazioa.replaceChildren(...estimazioa.split(/(PIZTUTA|ITZALITA)/).map((zatia, i) => {
+      if (i !== 1) return zatia;
+      const hitza = document.createElement("strong");
+      hitza.textContent = zatia;
+      return hitza;
+    }));
+  }
+  t.estimazioa.hidden = estimazioa === "";
+  // Hesia nola dagoen ez badakigu, estimazioak ez du inor harira hurbildu behar
+  t.kontuz.hidden = !(rele.abisatu_berriz_piztean && !zaina && erakutsi === "ezezaguna" && !begiratzen);
+  // «Tenporizadorea martxan» bezalako berri onak ez dira «Ez dakigu»-ren ondoan geratzen; erroreak bai
   const mezuTestua = zaina ? "Gailuaren baieztapenaren zain."
-    : mezua ? mezua.testua : erakutsi === "ezezaguna" || !linean ? ezDakigu : "";
+    : mezua && (mezua.mota === "errorea" || erakutsi !== "ezezaguna") ? mezua.testua
+      : erakutsi === "ezezaguna" || !linean ? (begiratzen || estimazioa ? "" : ezDakigu)
+      : egoeraXehetasuna(rele, egoera.releak, app.erregistroa?.gertaerak ?? [], orain);
   testua(t.mezua, mezuTestua);
   atributua(t.mezua, "data-mota", !zaina && mezua?.mota === "errorea" ? "errorea" : null);
 
@@ -537,8 +576,10 @@ function txartelaMarraztu(t, rele, erakutsi, linean, ezDakigu, tarteMax, orain, 
     atributua(t.erregela, "data-zirriborroa", gordeGabe);
     testua(t.laburpena, (gordeGabe ? "Gorde gabe. " : "") + ordutegiLaburpena(ordutegia, argiaGordeGabe ? null : (rele.gaur ?? [])));
   }
-  // Tenporizadorea: esaldia eta erregelaren behealdeko marra (oraintik amaierara, gaur barruan)
-  testua(t.tenporizadorea, tenporizadoreTestua(tenp));
+  // Tenporizadorea: esaldia eta erregelaren behealdeko marra (oraintik amaierara, gaur barruan).
+  // Berririk gabe esaldirik ez: «Itzalita 18:30 arte» baieztatutako egoera balitz bezala irakurriko litzateke
+  testua(t.tenporizadorea, erakutsi === "ezezaguna" ? "" : tenporizadoreTestua(tenp));
+  atributua(t.erregela, "data-tenporizadorea", Boolean(tenp));
   if (tenp) {
     const { hasi, amaitu } = tenpTartea ?? { hasi: 0, amaitu: 0 };   // null: amaiera iritsi da, gailua oraindik ez
     t.tenpZatia.hidden = amaitu <= hasi;
@@ -603,6 +644,45 @@ function ordutegiGalderaMarraztu(t, rele, erakutsiDaiteke, orain) {
 }
 
 // ---------------------------------------------------------------------------
+// Hesia itzaltzeko galdera: ukitu bakar batek ez du hesia itzaltzen (abisatu_berriz_piztean duten erreleak)
+// ---------------------------------------------------------------------------
+
+let itzalGaldera = null; // irekita dagoenean: { releId, ireki_ms }
+const itzaliIraupena = () => Number(document.querySelector("[name=itzali-iraupena]:checked").value); // 0: denborarik gabe
+
+function itzaliGalderaIreki(releId) {
+  itzalGaldera = { releId, ireki_ms: performance.now() };
+  document.querySelector('[name=itzali-iraupena][value="3600"]').checked = true;
+  $("itzali-galdera").showModal();
+  $("itzali-utzi").focus();
+  marraztu();
+}
+
+function itzaliGalderaMarraztu(orain) {
+  if (!$("itzali-galdera").open) return;
+  const rele = app.egoera?.releak.find((r) => r.id === itzalGaldera.releId);
+  // Bitartean beste norbaitek itzali badu edo gailua galdu bada, galderak ez du zentzurik: arrazoia txartelean eta goian dago
+  if (!rele?.piztuta || !releAldaketaBaimenduta(ikuspegia(), rele.id, false, 0).ok) { $("itzali-galdera").close(); return; }
+  const iraupena_s = itzaliIraupena();
+  const noiz = ORDU_FORMATUA.format(gailuarenOrain(orain) + iraupena_s * 1000);
+  const ordutegiz = rele.ordutegia.gaituta && (rele.ordutegia.mota === "argia" || rele.ordutegia.tarteak.length > 0);
+  testua($("itzali-izenburua"), `Zenbat denboraz itzali ${rele.izena}?`);
+  testua($("itzali-mugagabe"), ordutegiz ? "Ordutegiak agindu arte" : "Nik piztu arte");
+  testua($("itzali-abisua"), iraupena_s ? berrizPiztukoAbisua(noiz, rele.izena)
+    : ordutegiz ? "Kontuz: ordutegiak berriz piztu dezake, eta hesiak korrontea izango du."
+      : "Kontuz: ez da berez piztuko, eta abereak atera daitezke.");
+  testua($("itzali-bai"), iraupena_s ? `Itzali ${noiz} arte` : "Itzali");
+}
+
+for (const r of document.querySelectorAll("[name=itzali-iraupena]")) r.addEventListener("change", marraztu);
+$("itzali-utzi").addEventListener("click", () => $("itzali-galdera").close());
+$("itzali-bai").addEventListener("click", () => {
+  if (performance.now() - itzalGaldera.ireki_ms < UKITZE_BIKOITZA_MS) return;
+  $("itzali-galdera").close();
+  releAldatu(itzalGaldera.releId, false, itzaliIraupena());
+});
+
+// ---------------------------------------------------------------------------
 // Erreleko txartela eta ordutegiaren editorea
 // ---------------------------------------------------------------------------
 
@@ -614,6 +694,8 @@ function txartelaSortu(id) {
     izena: bilatu(".rele__izena"),
     egoera: bilatu(".rele__egoera"),
     mezua: bilatu(".rele__mezua"),
+    estimazioa: bilatu(".rele__estimazioa"),
+    kontuz: bilatu(".rele__kontuz"),
     etengailuaLabel: bilatu(".rele__goia .etengailua"),
     ordGaldera: bilatu(".rele__ordutegi-galdera"),
     ordTestua: bilatu(".rele__ordutegi-testua"),
@@ -665,7 +747,12 @@ function txartelaSortu(id) {
   t.gaituta.setAttribute("aria-label", "Ordutegia gaituta");
   t.errorea.id = `rele-${id}-editore-errorea`;
 
-  t.etengailua.addEventListener("change", () => releAldatu(id, t.etengailua.checked));
+  t.etengailua.addEventListener("change", () => {
+    const hesia = app.egoera?.releak.find((r) => r.id === id)?.abisatu_berriz_piztean;
+    if (t.etengailua.checked || !hesia) return releAldatu(id, t.etengailua.checked);
+    t.etengailua.checked = true; // oraindik piztuta dago: galderari erantzun arte ez da ezer bidaltzen
+    itzaliGalderaIreki(id);
+  });
   // «Gorde» bi aldiz ukitzeak ez dezala agertu berri den botoia sakatu (JARVIS-en BAI_ITXARON_MS bezala)
   t.ordBai.addEventListener("click", () => {
     if (performance.now() - t.ordAgertu_ms >= UKITZE_BIKOITZA_MS) releAldatu(id, t.ordBai.value === "1");
@@ -763,9 +850,11 @@ function tenporizadorePanelaMarraztu(t, rele, bidaliDaiteke, orain) {
   // Pastorea (abisatu_berriz_piztean) denbora batez itzaltzean: berriz piztu daitekeela, bidali AURRETIK
   const kontuz = rele.abisatu_berriz_piztean && !piztu && iraupena_s !== null;
   t.tenpAbisua.hidden = !kontuz;
-  testua(t.tenpAbisua, kontuz
-    ? `Kontuz: ${noiz}-etan ${rele.izena} berriz piztu daiteke, eta hesiak korrontea izango du. Ez ukitu haria.` : "");
+  testua(t.tenpAbisua, kontuz ? berrizPiztukoAbisua(noiz, rele.izena) : "");
 }
+
+const berrizPiztukoAbisua = (noiz, izena) =>
+  `Kontuz: ${noiz}-etan ${izena} berriz piztu daiteke, eta hesiak korrontea izango du. Ez ukitu haria energizadorea eskuz entxufetik kendu gabe.`;
 
 function zirriborroaHasi(t, rele, tarteMax) {
   t.tarteMax = tarteMax;

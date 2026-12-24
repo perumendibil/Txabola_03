@@ -121,6 +121,8 @@ function erregistroaEgiaztatu(d) {
     eskatu(osoaEdoNull(g.ordua_s), "gertaera: ordua_s zenbakia edo null izan behar da");
     eskatu(osoa(g.abiaraztea) && osoa(g.piztuta_s) && osoa(g.xehetasuna) && osoa(g.iraupena_s),
       "gertaera: abiaraztea, piztuta_s, xehetasuna edo iraupena_s ez da osoa");
+    // Bildutako etenak (firmware berria); ez badago, 1
+    eskatu(g.kopurua === undefined || (osoa(g.kopurua) && g.kopurua >= 1), "gertaera: kopurua 1 edo gehiago izan behar da");
     // mota ezezaguna onartzen da: firmwareak mota berriak gehitu ditzake
     eskatu(testua(g.mota), "gertaera: mota testua izan behar da");
   }

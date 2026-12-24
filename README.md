@@ -7,7 +7,7 @@ Un ESP32 en la cuadra controla dos relés: **Pastorea** (el energizador de la va
 - **Para trabajar en la valla, desconecta el energizador de la corriente a mano.** No te fíes de la app.
   - Un horario o el final de un temporizador vuelven a dar corriente solos.
   - Un corte de luz con la memoria borrada deja el pastor **encendido**: es su estado por defecto.
-- Las pruebas en la placa (P1–P5 de `PLAN.md` y las del temporizador de `TRASPASO.md`) se hacen **con el energizador desconectado** del relé. Usa una lámpara o un polímetro.
+- Las pruebas en la placa (P1–P5 de `PLAN.md` y las del temporizador de `HISTORIA.md`) se hacen **con el energizador desconectado** del relé. Usa una lámpara o un polímetro.
 - «Piztuta» en la app quiere decir que el ESP32 ha cerrado el relé, no que la valla tenga tensión. Medirla de verdad es una idea futura.
 
 ## Qué necesitas
@@ -54,6 +54,12 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
 - **Dependencias copiadas, sin CDN al usarla:**
   - MQTT.js **5.18.0**, en `docs/vendor/mqtt.esm.js` (SHA-256 `005a663c00ab094c67e2a03b7fd9e062704471241bab0162984a06d5c59ad0b7`);
   - las fuentes Literata e IBM Plex Mono, en `docs/letrak/` (licencia OFL, junto a ellas).
+- **La tarjeta se tiñe:** verde encendido, rojo apagado, papel si no se sabe. El color solo sale cuando la placa lo ha confirmado. La cabecera dice cómo está la placa, no la app.
+- **Apagar la valla con el interruptor pregunta antes** cuánto tiempo y recuerda desenchufar el energizador. Lo hacen los relés con `abisatu_berriz_piztean`; la luz se apaga sin preguntar.
+- **Si la placa no responde**, la app calcula cómo debería estar cada relé (`egoeraEstimatua` en `docs/aurkezpena.mjs`) con el último estado visto, que guarda en el móvil, más el temporizador y el horario.
+  - Es una estimación: no sabe si se ha ido la luz en la cuadra ni si alguien ha mandado otra orden. Nunca abre los interruptores.
+  - Con «horas de luz» usa la última ventana que dio la placa: se desvía 1 o 2 minutos por día sin conexión.
+- **El botón de abajo abre el chat de JARVIS y se pone a escuchar** con un solo toque. Al tocar el campo de texto, deja de escuchar.
 - **Un horario nuevo no cambia el relé hasta su siguiente hora** (lo decide el firmware, a propósito). Si al guardarlo el relé no está como tocaría ahora, la app pregunta si lo cambia ya: en la tarjeta o, si lo ha puesto JARVIS, en su ventana.
 - **JARVIS, el asistente IA** (`docs/jarvis*.{mjs,js}`, `laburpena.mjs`, `gemini.mjs`, `ahotsa.mjs`; plan en `PLAN-jarvis.md`):
   - Hace un resumen de la noche en euskera (si la IA falla, lo hacen las reglas) y tiene chat y voz en castellano.
@@ -67,12 +73,14 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
 
 | Qué | Comando |
 |---|---|
+| **Todo lo del PC de una vez** (firmware y app, unos 10 s) | `sh probak/denak.sh` (Git Bash) |
+| El firmware entero en el PC: `Txabola_03.ino` de verdad con placa, reloj y red de mentira (`probak/ordezkoak/`) | `g++` de la cabecera de `probak/ino_proba.cpp` |
 | Lógica del firmware (PC) | `g++` de la cabecera de cada `probak/*_proba.cpp` (`ordutegia`, `mezuak`, `zaintza`, `eguzkia`, `tenporizadorea`) |
 | Lógica de la app | `node --test probak/logika.test.mjs probak/aurkezpena.test.mjs` |
 | Red de la app y ESP32 simulado | `cd probak && npm install` (una vez), y desde la raíz: `node --test probak/sarea.test.mjs` |
 | JARVIS (lógica, sin red ni clave) | `node --test probak/laburpena.test.mjs probak/jarvis.test.mjs probak/gemini.test.mjs probak/ahotsa.test.mjs` |
-| JARVIS de punta a punta (Chromium, broker local, simulador y Gemini de mentira) | `node --test probak/jarvis_e2e.mjs`; con capturas: variable `JARVIS_ARGAZKIAK=<carpeta>` |
-| Repaso de uso: 12 situaciones de un día normal a tamaño de iPhone | `ERABILERA_KARPETA=<carpeta> node --test probak/erabilera.mjs`. No aprueba ni suspende: lee `uso.txt` y mira las capturas |
+| JARVIS de punta a punta (Chromium, broker local, simulador y Gemini de mentira) | `sh probak/nabigatzailea.sh` (por grupos a la vez, unos 25 s) o `node --test probak/jarvis_e2e.mjs`; con capturas: variable `JARVIS_ARGAZKIAK=<carpeta>` |
+| Repaso de uso: 13 situaciones de un día normal a tamaño de iPhone | `ERABILERA_KARPETA=<carpeta> node --test probak/erabilera.mjs`. No aprueba ni suspende: lee `uso.txt` y mira las capturas |
 | JARVIS con Gemini real (a mano; gasta cupo gratis) | `node probak/jarvis_gemini_benetan.mjs gemini-jarvis-clave.txt "pregunta"` (la clave en un archivo; no se imprime) |
 | Actualización de la app (service worker, a mano) | `node probak/sw_proba.mjs` |
 | Probar la app sin placa ni EMQX | `node probak/broker_lokala.mjs` y `python -m http.server 8000 --bind 127.0.0.1`. Abre `http://127.0.0.1:8000/probak/esp32_simulatua.html` (contraseña `proba-esp32`) y `http://127.0.0.1:8000/docs/index.html?broker=ws://127.0.0.1:8083` (usuario `txabola-familia`, contraseña `proba-familia`; contraseñas de prueba) |
@@ -82,5 +90,6 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
 - `PLAN.md`: el diseño de la fase 1 y el contrato MQTT.
 - `PLAN-fase2.md` y `PLAN-fase2-tareas.md`: días, horas de luz, temporizador y aviso de «sin señal».
 - `TRASPASO.md`: dónde está el proyecto, qué se ha comprobado y cómo, y lo que falta.
+- `HISTORIA.md`: los traspasos anteriores enteros, con las pruebas en la placa y los avisos descartados. Solo para consultar.
 - `PLAN-jarvis.md`: el plan del asistente IA de la app.
 - `IDEAS-futuras.md`: proyectos e ideas para después (lluvia, DS3231, gallinero, puerta de las ovejas, botones, wifi), con el orden propuesto y la lista de la compra.

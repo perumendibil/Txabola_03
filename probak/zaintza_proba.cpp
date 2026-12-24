@@ -36,7 +36,12 @@ static void eten_probak() {
     // MQTT etena (wifia dagoela): 45 s → MQTT_ETENA
     konexioa_eguneratu(&k, 200000, true, true, false);
     e = konexioa_eguneratu(&k, 245000, true, true, true);
-    EGIAZTATU(e.etenaldia_s == 45 && e.amaitutako_etena == GertaeraMota::MQTT_ETENA);
+    EGIAZTATU(e.etenaldia_s == 45 && e.amaitutako_etena == GertaeraMota::MQTT_ETENA && !e.mqtt_etena_hasi_da);
+    // Hasieran bakarrik esaten da, behin (arrazoia orduan irakurtzen da)
+    EGIAZTATU(konexioa_eguneratu(&k, 250000, true, true, false).mqtt_etena_hasi_da);
+    EGIAZTATU(!konexioa_eguneratu(&k, 250005, true, true, false).mqtt_etena_hasi_da);
+    konexioa_eguneratu(&k, 251000, true, true, true);
+    k.eten_laburrak = 1;
 
     // MQTT etena zabalik wifia galtzen bada: MQTT etena ixten da, wifi-etena hasten da (ez da bi aldiz kontatzen)
     konexioa_eguneratu(&k, 300000, true, true, false);
@@ -54,19 +59,20 @@ static void eten_probak() {
 }
 
 static void saiakera_probak() {
-    // Wifirik ez: lehen deian berehala (WiFi.begin), gero minuturo
+    constexpr uint32_t TARTEA = KONEXIO_SAIAKERA_TARTE_MS;
+    // Wifirik ez: lehen deian berehala (WiFi.begin), gero tarte bakoitzean
     Konexioa k = {};
     EGIAZTATU(konexioa_eguneratu(&k, 0, false, false, false).saiatu);
-    EGIAZTATU(!konexioa_eguneratu(&k, MIN_MS - 1, false, false, false).saiatu);
-    EGIAZTATU(konexioa_eguneratu(&k, MIN_MS, false, false, false).saiatu);
+    EGIAZTATU(!konexioa_eguneratu(&k, TARTEA - 1, false, false, false).saiatu);
+    EGIAZTATU(konexioa_eguneratu(&k, TARTEA, false, false, false).saiatu);
 
-    // Wifia ordurik gabe: MQTT ez da saiatzen 30 000 ms arte, gero minuturo
+    // Wifia ordurik gabe: MQTT ez da saiatzen 30 000 ms arte, gero tarte bakoitzean
     Konexioa s = {};
     EGIAZTATU(!konexioa_eguneratu(&s, 0, true, false, false).saiatu);
     EGIAZTATU(!konexioa_eguneratu(&s, 29999, true, false, false).saiatu);
     EGIAZTATU(konexioa_eguneratu(&s, 30000, true, false, false).saiatu);
-    EGIAZTATU(!konexioa_eguneratu(&s, 89999, true, false, false).saiatu);
-    EGIAZTATU(konexioa_eguneratu(&s, 90000, true, false, false).saiatu);
+    EGIAZTATU(!konexioa_eguneratu(&s, 30000 + TARTEA - 1, true, false, false).saiatu);
+    EGIAZTATU(konexioa_eguneratu(&s, 30000 + TARTEA, true, false, false).saiatu);
 
     // Orduarekin: berehala; orduak 15 s-ra iristen badira, orduak iristean berehala
     Konexioa o = {};
@@ -77,16 +83,16 @@ static void saiakera_probak() {
 
     // millis() buelta ematen duenean
     Konexioa m = {};
-    uint32_t t = UINT32_MAX - 30000u;
+    uint32_t t = UINT32_MAX - TARTEA / 2;
     EGIAZTATU(konexioa_eguneratu(&m, t, true, true, false).saiatu);
-    EGIAZTATU(!konexioa_eguneratu(&m, t + 59999u, true, true, false).saiatu);
-    EGIAZTATU(konexioa_eguneratu(&m, t + 60000u, true, true, false).saiatu);
+    EGIAZTATU(!konexioa_eguneratu(&m, t + TARTEA - 1, true, true, false).saiatu);
+    EGIAZTATU(konexioa_eguneratu(&m, t + TARTEA, true, true, false).saiatu);
 
-    // Wifia itzultzean berehala (60 s itxaron gabe)
+    // Wifia itzultzean berehala (tartea itxaron gabe)
     Konexioa w = {};
     konexioa_eguneratu(&w, 0, true, true, true);
     konexioa_eguneratu(&w, 10000, false, true, false);
-    EGIAZTATU(konexioa_eguneratu(&w, 20000, true, true, false).saiatu);
+    EGIAZTATU(konexioa_eguneratu(&w, 10000 + TARTEA / 2, true, true, false).saiatu);
 
     // MQTT konektatuta: ez da saiatzen
     EGIAZTATU(!konexioa_eguneratu(&w, 21000, true, true, true).saiatu);
@@ -121,7 +127,7 @@ static void berrabiarazte_probak() {
 }
 
 static Gertaera gertaera(int64_t ordua_s, uint32_t abiaraztea, uint32_t piztuta_s) {
-    return Gertaera{ordua_s, abiaraztea, piztuta_s, GertaeraMota::WIFI_ETENA, 0, 0};
+    return Gertaera{ordua_s, abiaraztea, piztuta_s, GertaeraMota::ABIARAZTEA, 1, 0, 0};
 }
 
 static void erregistro_probak() {
@@ -145,6 +151,39 @@ static void erregistro_probak() {
     EGIAZTATU(z.gertaerak[3].ordua_s == 5000);
     EGIAZTATU(erregistroa_orduak_zuzendu(&z, 3, 1000, 20) == 0);   // bigarren aldiz ez dago ezer
     EGIAZTATU(erregistroa_orduak_zuzendu(&z, 2, -1, 20) == 0);      // ordurik gabe ez dago zer zuzendu
+}
+
+static Gertaera etena(GertaeraMota mota, uint32_t abiaraztea, uint32_t piztuta_s, int16_t arrazoia, uint32_t iraupena_s) {
+    return Gertaera{-1, abiaraztea, piztuta_s, mota, 1, arrazoia, iraupena_s};
+}
+
+static void eten_talde_probak() {
+    const GertaeraMota W = GertaeraMota::WIFI_ETENA, M = GertaeraMota::MQTT_ETENA;
+    Erregistroa e = {};
+    erregistroa_gehitu(&e, etena(M, 1, 1000, -4, 40));
+    erregistroa_gehitu(&e, etena(W, 1, 2000, 201, 60));
+    erregistroa_gehitu(&e, gertaera(-1, 1, 2500));               // tarteko beste gertaera batek ez du taldea eteten
+    erregistroa_gehitu(&e, etena(M, 1, 3000, -4, 35));           // lehenengoarekin
+    EGIAZTATU(e.kopurua == 3 && e.gertaerak[0].kopurua == 2 && e.gertaerak[0].iraupena_s == 75);
+    EGIAZTATU(e.gertaerak[0].piztuta_s == 1000);                 // lehenengoaren unea: ordena ez da aldatzen
+    erregistroa_gehitu(&e, etena(M, 1, 3100, -3, 35));           // beste arrazoi bat: aparte
+    EGIAZTATU(e.kopurua == 4);
+    erregistroa_gehitu(&e, etena(M, 1, 1000 + ETEN_TALDE_S - 1, -4, 30));
+    EGIAZTATU(e.kopurua == 4 && e.gertaerak[0].kopurua == 3);
+    erregistroa_gehitu(&e, etena(M, 1, 1000 + ETEN_TALDE_S, -4, 30));   // leihotik kanpo: talde berria
+    EGIAZTATU(e.kopurua == 5 && e.gertaerak[4].kopurua == 1);
+    erregistroa_gehitu(&e, etena(M, 2, 10, -4, 30));             // berrabiarazi ondoren: piztuta_s ezin da konparatu
+    EGIAZTATU(e.kopurua == 6);
+    // Kontagailuak ez du buelta ematen
+    e.gertaerak[5].kopurua = UINT8_MAX;
+    erregistroa_gehitu(&e, etena(M, 2, 20, -4, 30));
+    EGIAZTATU(e.kopurua == 6 && e.gertaerak[5].kopurua == UINT8_MAX && e.gertaerak[5].iraupena_s == 60);
+    // Eraztuna beteta eta buelta emanda ere aurkitzen du
+    Erregistroa b = {};
+    for (uint32_t i = 0; i < ERREGISTRO_LUZERA + 5u; i++) { erregistroa_gehitu(&b, gertaera(-1, 1, i)); }
+    erregistroa_gehitu(&b, etena(W, 1, 100, 201, 30));
+    erregistroa_gehitu(&b, etena(W, 1, 200, 201, 30));
+    EGIAZTATU(b.gertaerak[(b.hasiera + ERREGISTRO_LUZERA - 1) % ERREGISTRO_LUZERA].kopurua == 2);
 }
 
 static void abisu_probak() {
@@ -187,6 +226,7 @@ int main() {
     saiakera_probak();
     berrabiarazte_probak();
     erregistro_probak();
+    eten_talde_probak();
     abisu_probak();
     latido_probak();
     printf("zaintza_proba: ondo\n");

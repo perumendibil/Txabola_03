@@ -254,6 +254,10 @@ const char* gertaera_mota_testua(GertaeraMota mota) {
         case GertaeraMota::BILTEGI_ERROREA: return "biltegi_errorea";
         case GertaeraMota::TENPORIZADOREA_HASI: return "tenporizadorea_hasi";
         case GertaeraMota::TENPORIZADOREA_AMAITU: return "tenporizadorea_amaitu";
+        case GertaeraMota::ESKUZ_PIZTU: return "eskuz_piztu";
+        case GertaeraMota::ESKUZ_ITZALI: return "eskuz_itzali";
+        case GertaeraMota::ORDUTEGIAK_PIZTU: return "ordutegiak_piztu";
+        case GertaeraMota::ORDUTEGIAK_ITZALI: return "ordutegiak_itzali";
     }
     return "ezezaguna";
 }
@@ -354,6 +358,8 @@ size_t erregistroa_json_idatzi(char* bufferra, size_t tamaina_byte, const Erregi
         gehitu_i32(i, g.xehetasuna);
         gehitu(i, ",\"iraupena_s\":");
         gehitu_u32(i, g.iraupena_s);
+        gehitu(i, ",\"kopurua\":");
+        gehitu_u32(i, g.kopurua);
         gehitu(i, "}");
     }
     gehitu(i, "]}");

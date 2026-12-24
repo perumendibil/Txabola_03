@@ -12,7 +12,8 @@ const ADI_ABIARAZTE_MOTIBOAK = [1, 3, 4, 5];
 
 const ETEN_MOTAK = ["wifi_etena", "mqtt_etena"];
 const ADI_BEREAN_MOTAK = ["lehenetsia", "biltegi_errorea"]; // beti adi, zenbat aldiz gertatu den axola gabe
-const RELE_MOTAK = ["lehenetsia", "tenporizadorea_hasi", "tenporizadorea_amaitu"]; // xehetasuna = erreleen indizea
+export const RELE_MOTAK = ["lehenetsia", "tenporizadorea_hasi", "tenporizadorea_amaitu",
+  "eskuz_piztu", "eskuz_itzali", "ordutegiak_piztu", "ordutegiak_itzali"]; // xehetasuna = erreleen indizea
 
 // Data-tartetik kanpoko zenbakia (NVS hondatua, adib.) ez da formatatzen: Intl-ek RangeError jaurtiko luke (Codex-en berrikuspena)
 const ordua = (s) => { const d = new Date(s * 1000); return Number.isNaN(d.getTime()) ? "??:??" : TXABOLA_ORDUA.format(d); };
@@ -42,12 +43,16 @@ function puntuarenTestua(p, izena) {
     case "lehenetsia": return esaldia(izena, "egoera lehenetsian jarri da", p);
     case "tenporizadorea_hasi": return esaldia(`${izena}: tenporizadorea`, "hasi da", p);
     case "tenporizadorea_amaitu": return esaldia(`${izena}: tenporizadorea`, "amaitu da", p);
+    case "eskuz_piztu": return esaldia(`${izena} eskuz`, "piztu da", p);
+    case "eskuz_itzali": return esaldia(`${izena} eskuz`, "itzali da", p);
+    case "ordutegiak_piztu": return esaldia(`${izena} ordutegiak`, "piztu du", p);
+    case "ordutegiak_itzali": return esaldia(`${izena} ordutegiak`, "itzali du", p);
     default: return esaldia(`«${p.mota}» gertaera`, "gertatu da", p); // firmware berriago baten mota: bere izenarekin, informazio gisa
   }
 }
 
 /** Leihoan sartzen diren gertaerak (ordena berean) eta eraztunaren «osoa» ikurra. */
-function leihokoGertaerak(gertaerak, orain_ms) {
+export function leihokoGertaerak(gertaerak, orain_ms) {
   const ebaki_s = zenbakia(orain_ms) ? orain_ms / 1000 - LABURPEN_LEIHOA_S : -Infinity;
   const guztiak = gertaerak.filter((g) => g && typeof g === "object");
   const ordua_s = (g) => (zenbakia(g.ordua_s) ? g.ordua_s : null);
@@ -88,7 +93,7 @@ export function gertaerakLaburtu(gertaerak, ikuspegia, orain_ms) {
       taldeak.set(gakoa, p);
       izenak.set(gakoa, rele?.izena);
     }
-    p.kopurua++;
+    p.kopurua += zenbakia(g.kopurua) ? g.kopurua : 1; // firmwareak etenak biltzen ditu; firmware zaharrak ez du eremu hau bidaltzen
     if (zenbakia(g.ordua_s)) {
       p.lehena_s = p.lehena_s === null ? g.ordua_s : Math.min(p.lehena_s, g.ordua_s);
       p.azkena_s = p.azkena_s === null ? g.ordua_s : Math.max(p.azkena_s, g.ordua_s);

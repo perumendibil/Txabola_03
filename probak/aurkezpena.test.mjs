@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import {
   erregelaZatiak, leihoZatiak, tenporizadoreTartea, egunakTestua, tenporizadoreTestua, ordutegiLaburpena, zirriborroaErakusteko, zirriborroaAldatuta,
   gaurkoLeihoak, ordutegiakAldatuBehar, astekoEguna, txabolakoOrdua, TXABOLA_ORDUA, iraupenaTestua, duelaTestua, zenbakiaTestua, gertaeraTestua, ABIARAZTE_MOTIBOAK,
+  egoeraEstimatua, estimazioTestua, egoeraXehetasuna,
 } from "../docs/aurkezpena.mjs";
 import { egoeraIrakurri, erregistroaIrakurri } from "../docs/logika.mjs";
 
@@ -218,6 +219,10 @@ test("gertaerak: probak/datuak/erregistroa.json-eko mota guztiak esaldi bihurtze
   assert.equal(gertaeraTestua({ mota: "berria", xehetasuna: 0 }), "berria");
   assert.equal(gertaeraTestua({ mota: "tenporizadorea_hasi", xehetasuna: 0 }, releak), "Pastorea: tenporizadorea hasi da");
   assert.equal(gertaeraTestua({ mota: "tenporizadorea_amaitu", xehetasuna: 1 }, releak), "Oilo argia: tenporizadorea amaitu da");
+  assert.equal(gertaeraTestua({ mota: "eskuz_itzali", xehetasuna: 0 }, releak), "Pastorea eskuz itzali da");
+  assert.equal(gertaeraTestua({ mota: "ordutegiak_piztu", xehetasuna: 1 }, releak), "Oilo argia ordutegiak piztu du");
+  assert.equal(gertaeraTestua({ mota: "mqtt_etena", kopurua: 7 }), "Zerbitzariarekiko konexioa 7 aldiz eten da");
+  assert.equal(gertaeraTestua({ mota: "wifi_etena", kopurua: 1 }), "Wifia eten da");
   assert.equal(ABIARAZTE_MOTIBOAK.length, 7); // PLAN.md: 0 ezezaguna … 6 konexiorik_ez
 });
 
@@ -263,4 +268,83 @@ test("ordutegi berria: gauerdian amaitzen den tarteak ez du egun osoa pizten", (
   assert.equal(ordutegiakAldatuBehar(irakurria(false), eguerdia), null, "itzalita egon behar du, eta hala dago: ez galdetu");
   assert.equal(ordutegiakAldatuBehar(irakurria(true), eguerdia), false);
   assert.equal(ordutegiakAldatuBehar(irakurria(false), gaua), true);
+});
+
+// ---------------------------------------------------------------------------
+// Estimazioa (gailuaren berririk gabe). 2026-12-23 asteazkena da; neguan txabola = UTC+1
+// ---------------------------------------------------------------------------
+const lok = (eguna, ordua) => Date.parse(`2026-12-${eguna}T${ordua}:00+01:00`);
+const seg = (eguna, ordua) => lok(eguna, ordua) / 1000;
+const errelea = (aldaketak = {}) => ({
+  id: "pastor", izena: "Pastorea", piztuta: true, abisatu_berriz_piztean: true, gaur: [], tenporizadorea: null,
+  ordutegia: { gaituta: false, mota: "franjak", tarteak: [] }, ...aldaketak,
+});
+const franjak = (...tarteak) => ({ gaituta: true, mota: "franjak", tarteak: tarteak.map(([piztu, itzali, egunak = "1111111"]) => ({ piztu, itzali, egunak })) });
+
+test("estimazioa: ordutegirik gabe, azken egoera; desgaitutakoak ez du agintzen; ordurik gabe, null", () => {
+  assert.equal(egoeraEstimatua(errelea(), seg(20, "10:00"), lok(23, "10:00")), true);
+  assert.equal(egoeraEstimatua(errelea({ piztuta: false }), seg(20, "10:00"), lok(23, "10:00")), false);
+  const desgaituta = { ...franjak(["07:00", "09:00"]), gaituta: false };
+  assert.equal(egoeraEstimatua(errelea({ ordutegia: desgaituta }), seg(23, "06:00"), lok(23, "10:00")), true);
+  assert.equal(egoeraEstimatua(errelea(), null, lok(23, "10:00")), null);
+});
+
+test("estimazioa: ordutegiaren mugak zehatz; eskuzko aldaketak hurrengo mugara arte irauten du", () => {
+  const r = errelea({ piztuta: false, ordutegia: franjak(["07:00", "09:00"]) });
+  assert.equal(egoeraEstimatua(r, seg(23, "06:00"), lok(23, "06:59")), false);
+  assert.equal(egoeraEstimatua(r, seg(23, "06:00"), lok(23, "07:00")), true);
+  assert.equal(egoeraEstimatua(r, seg(23, "06:00"), lok(23, "08:59")), true);
+  assert.equal(egoeraEstimatua(r, seg(23, "06:00"), lok(23, "09:00")), false);
+  assert.equal(egoeraEstimatua(r, seg(23, "07:30"), lok(23, "08:30")), false, "07:30ean eskuz itzalita: 09:00ak arte horrela");
+  assert.equal(egoeraEstimatua(r, seg(23, "07:30"), lok(24, "07:30")), true);
+});
+
+test("estimazioa: gauerdia, asteko egunak eta aste luzea", () => {
+  const gauez = errelea({ piztuta: false, ordutegia: franjak(["22:00", "06:00", "0010000"]) }); // asteazkenetan
+  assert.equal(egoeraEstimatua(gauez, seg(23, "20:00"), lok(23, "23:00")), true);
+  assert.equal(egoeraEstimatua(gauez, seg(23, "20:00"), lok(24, "05:59")), true);
+  assert.equal(egoeraEstimatua(gauez, seg(23, "20:00"), lok(24, "06:00")), false);
+  assert.equal(egoeraEstimatua(gauez, seg(24, "20:00"), lok(25, "02:00")), false, "ostegunean ez");
+  assert.equal(egoeraEstimatua(gauez, seg("01", "10:00"), lok(30, "21:59")), false);
+  assert.equal(egoeraEstimatua(gauez, seg("01", "10:00"), lok(30, "22:00")), true);
+});
+
+test("estimazioa: tenporizadoreak agintzen du amaitu arte; gero «ondoren», eta gero ordutegia", () => {
+  const tenporizadorea = { amaiera_s: seg(23, "12:00"), piztuta: false, ondoren: true };
+  const r = errelea({ piztuta: false, tenporizadorea, ordutegia: franjak(["11:00", "13:00"]) });
+  assert.equal(egoeraEstimatua(r, seg(23, "10:00"), lok(23, "11:59")), false, "11:00etako muga ez da betetzen");
+  assert.equal(egoeraEstimatua(r, seg(23, "10:00"), lok(23, "12:00")), true);
+  assert.equal(egoeraEstimatua(r, seg(23, "10:00"), lok(23, "13:00")), false);
+});
+
+test("estimazioa: argi orduak, gailuaren azken leihoarekin; leihorik gabe ez da asmatzen", () => {
+  const ordutegia = { gaituta: true, mota: "argia", argi_orduak: "15:00" };
+  const r = errelea({ piztuta: false, ordutegia, gaur: [{ piztu: "02:45", itzali: "08:27" }] });
+  assert.equal(egoeraEstimatua(r, seg(22, "22:00"), lok(23, "03:00")), true);
+  assert.equal(egoeraEstimatua(r, seg(22, "22:00"), lok(23, "08:27")), false);
+  assert.equal(egoeraEstimatua(errelea({ ordutegia }), seg(22, "22:00"), lok(23, "03:00")), null);
+  assert.equal(egoeraEstimatua(errelea({ ordutegia, piztuta: false }), seg(22, "22:00"), lok(23, "03:00")), false);
+});
+
+test("estimazioaren testua: zertan oinarritzen den, noizkoa den eta argindarraren oharra", () => {
+  assert.equal(estimazioTestua(errelea({ ordutegia: franjak(["07:00", "21:00"]) }), seg(23, "10:00"), lok(23, "12:00"), false),
+    "Ezin da ziurtatu, baina ordutegia eta azken egoera kontuan hartuta PIZTUTA egon beharko litzateke. Azken aldiz piztuta ikusi da (10:00).");
+  assert.match(estimazioTestua(errelea(), seg(22, "10:00"), lok(23, "12:00"), true), /baina azken egoera kontuan.*\(.*22.*10:00\)\. Txabolan argindarrik ez badago, itzalita egongo da\.$/);
+  const itzalita = estimazioTestua(errelea({ piztuta: false }), seg(23, "10:00"), lok(23, "12:00"), true);
+  assert.match(itzalita, /ITZALITA egon beharko/);
+  assert.doesNotMatch(itzalita, /argindarrik/);
+  assert.equal(estimazioTestua(errelea(), null, lok(23, "12:00"), true), "");
+});
+
+test("egoeraren xehetasuna: noiztik, azken gertaera bat datorrenean bakarrik", () => {
+  const r = errelea({ piztuta: false });
+  const g = (mota, ordua_s, xehetasuna = 0) => ({ mota, ordua_s, xehetasuna });
+  const x = (gertaerak, rele = r) => egoeraXehetasuna(rele, [rele], gertaerak, lok(23, "12:00"));
+  assert.equal(x([g("eskuz_itzali", seg(23, "00:01")), g("eskuz_piztu", seg(23, "01:00"), 1)]), "00:01 ordutik itzalita. Ez da berez piztuko.");
+  assert.equal(x([g("eskuz_itzali", seg(23, "00:01")), g("tenporizadorea_amaitu", seg(23, "02:00"))]), "Ez da berez piztuko.");
+  assert.equal(x([g("eskuz_piztu", seg(23, "00:01"))]), "Ez da berez piztuko.", "erregistroa ez dator egoerarekin bat");
+  assert.equal(x([g("eskuz_itzali", null)]), "Ez da berez piztuko.");
+  assert.equal(x([], errelea()), "Ez da berez itzaliko.");
+  assert.equal(x([], errelea({ ordutegia: franjak(["07:00", "09:00"]) })), "");
+  assert.equal(x([], errelea({ tenporizadorea: { amaiera_s: 1, piztuta: true, ondoren: false } })), "");
 });

@@ -25,6 +25,16 @@ void etena_itxi(bool* irekita, uint32_t hasiera_ms, uint32_t orain_ms, GertaeraM
 }  // namespace
 
 void erregistroa_gehitu(Erregistroa* e, const Gertaera& g) {
+    if (g.mota == GertaeraMota::WIFI_ETENA || g.mota == GertaeraMota::MQTT_ETENA) {
+        for (uint8_t i = e->kopurua; i > 0; i--) {   // berrienetik zaharrenera
+            Gertaera& z = e->gertaerak[(e->hasiera + i - 1) % ERREGISTRO_LUZERA];
+            if (z.abiaraztea != g.abiaraztea || g.piztuta_s - z.piztuta_s >= ETEN_TALDE_S) { break; }
+            if (z.mota != g.mota || z.xehetasuna != g.xehetasuna) { continue; }
+            if (z.kopurua < UINT8_MAX) { z.kopurua++; }
+            z.iraupena_s += g.iraupena_s;
+            return;
+        }
+    }
     if (e->kopurua < ERREGISTRO_LUZERA) {
         e->gertaerak[(e->hasiera + e->kopurua) % ERREGISTRO_LUZERA] = g;
         e->kopurua++;
@@ -56,7 +66,7 @@ uint32_t berrabiarazteko_muga_ms(uint8_t segidako_berrabiarazteak) {
 }
 
 KonexioErabakia konexioa_eguneratu(Konexioa* k, uint32_t orain_ms, bool wifi_ok, bool ordua_ok, bool mqtt_ok) {
-    KonexioErabakia erabakia = {false, false, GertaeraMota::WIFI_ETENA, 0};
+    KonexioErabakia erabakia = {false, false, GertaeraMota::WIFI_ETENA, false, 0};
     if (!wifi_ok) { mqtt_ok = false; }   // wifirik gabe ez dago MQTT
 
     if (!k->hasieratuta) {
@@ -88,6 +98,7 @@ KonexioErabakia konexioa_eguneratu(Konexioa* k, uint32_t orain_ms, bool wifi_ok,
     } else if (wifi_ok && k->mqtt_izan_da && !k->mqtt_etena_irekita) {
         k->mqtt_etena_irekita = true;
         k->mqtt_etena_hasiera_ms = orain_ms;
+        erabakia.mqtt_etena_hasi_da = true;
     }
     if (!mqtt_ok && k->mqtt_zegoen) { k->mqtt_gabe_hasiera_ms = orain_ms; }
 

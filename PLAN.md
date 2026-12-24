@@ -75,10 +75,15 @@ Por eso `MEZU_MAX_BYTE = 4608` (4,5 KiB, un 10 % sobre el caso peor), `GAI_MAX_B
 |---|---|
 | `abiaraztea` | Motivo: 0 `ezezaguna`, 1 `argia` (vuelve la corriente), 2 `softwarea`, 3 `panikoa`, 4 `watchdog`, 5 `tentsio_baxua`, 6 `konexiorik_ez` (reinicio por no tener MQTT) |
 | `wifi_etena` | Código de desconexión del wifi |
-| `mqtt_etena` | Estado de PubSubClient |
+| `mqtt_etena` | Estado de PubSubClient al empezar el corte: -4 el servidor no contestó, -3 se cerró la conexión |
 | `ordua_lortua` | 0 |
 | `lehenetsia` | Índice del relé en `RELEAK` |
 | `biltegi_errorea` | 0 |
+| `tenporizadorea_hasi`, `tenporizadorea_amaitu` | Índice del relé |
+| `eskuz_piztu`, `eskuz_itzali` | Índice del relé. Orden de la app o de JARVIS que cambia algo; una orden repetida no se apunta (2026-12-23) |
+| `ordutegiak_piztu`, `ordutegiak_itzali` | Índice del relé. Lo ha cambiado el horario (2026-12-23) |
+
+**Cortes agrupados (2026-12-23):** cada evento lleva también `kopurua`. En `wifi_etena` y `mqtt_etena`, los cortes con el mismo motivo que empiezan en menos de 3 h (`ETEN_TALDE_S`) van en un solo evento: `kopurua` = cuántos, `iraupena_s` = la suma y `ordua_s` = el final del primero. En los demás es 1. Un registro sin `kopurua` (firmware anterior) se lee como 1.
 
 - `erregistroa` = `{"bertsioa":1,"gertaerak":[…]}`, del evento más viejo al más nuevo.
 - `erantzuna` = `{"bertsioa":1,"gaia":"<tema de la orden>","errorea":"<código>"}`, con código `gai_ezezaguna`, `rele_ezezaguna`, `eduki_okerra`, `ordutegi_okerra`, `zaharregia` u `ordurik_ez` (el ESP32 no tiene hora; añadido el 2026-12-18).

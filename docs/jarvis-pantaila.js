@@ -6,10 +6,15 @@
 import { gertaerakLaburtu } from "./laburpena.mjs";
 import {
   testuinguruaSortu, laburpenEskaera, laburpenIturria, txatEskaera, erantzunaIrakurri, ekintzaProposatu, laburpenGakoa,
-  hesiAbisuarekin, iraupenaGaldetuBeharDa, ordutegiJarraipena,
+  hesiAbisuarekin, iraupenaGaldetuBeharDa, ordutegiJarraipena, iraupenaTestua, datuAsmatuak,
   GEMINI_ERROREAK, LABURPEN_ERROREAK, GALDERA_MAX_KARAKTERE, HISTORIA_MAX_TXANDA,
 } from "./jarvis.mjs";
 import { geminiDeitu, gakoaGorde, gakoaKargatu, gakoaAhaztu, laburpenaGorde, laburpenaKargatu } from "./gemini.mjs";
+import {
+  oraingoEgoera, hasierakoMezua, oroimenaKargatu, oroimenaGorde, oharBiziak, oharTestua, oharraEgiaztatu, oharraGehitu, oharErantzuna,
+  energizadoreaEntzun, ohikoIraupena, itzaltzeaGogoratu, izenaEs, egoeraEs, handiz, orduaEs, noizEs, norNaiz, oroimenZerrenda,
+  txataGorde, txataKargatu,
+} from "./nortasuna.mjs";
 import { ahotsaBadago, entzun, esan } from "./ahotsa.mjs";
 import { releAldaketaBaimenduta, ordutegiAldaketaBaimenduta, ordutegiBera, ERLOJU_ZUZENKETA_S } from "./logika.mjs";
 import { TXABOLA_ZONA, ordutegiakAldatuBehar } from "./aurkezpena.mjs";
@@ -46,6 +51,17 @@ const BAIMEN_MOTIBOAK = {
   piztu: "no está claro si hay que encender o apagar",
 };
 
+// Gailuak agindua zergatik baztertu duen → gaztelaniaz (aurkezpena.mjs-ren ERANTZUN_TESTUAK-en esanahi bera)
+const BAZTERTZE_MOTIBOAK = {
+  zaharregia: "la hora de este móvil y la suya no coinciden. Mira que el móvil tenga la hora automática",
+  ordurik_ez: "todavía no tiene hora. Espera un minuto y vuelve a pedírmelo",
+  ordutegi_okerra: "las franjas del horario no son válidas",
+  eduki_okerra: "no ha entendido la orden. Puede que la app o la placa necesiten actualizarse",
+  rele_ezezaguna: "no conoce ese aparato",
+  gai_ezezaguna: "no conoce esa orden",
+};
+const AGURRA_ISILIK_MS = 30 * 60 * 1000; // app-a berehala berriz irekitzean, agur bera ez errepikatzeko
+
 const AHOTS_LAGUNTZA = "Puedes usar el micrófono del teclado del iPhone en el campo de texto.";
 const AHOTS_ERROREAK = {
   "not-allowed": "No tengo permiso para usar el micrófono: mira los permisos de la app.",
@@ -67,12 +83,20 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     laburpena: $("jarvis-laburpena"), laburpenTestua: $("jarvis-laburpen-testua"), iturria: $("jarvis-iturria"),
     mezuak: $("jarvis-mezuak"), formularioa: $("jarvis-formularioa"), galdera: $("jarvis-galdera"),
     mikrofonoa: $("jarvis-mikrofonoa"), bidali: $("jarvis-bidali"),
+    txata: $("jarvis-txata"), txataItxi: $("jarvis-txata-itxi"), hitzEgin: $("hitz-egin"), barra: $("mikrofono-barra"),
     gakoa: $("jarvis-gakoa"), gakoFormularioa: $("jarvis-gako-formularioa"), gakoEremua: $("jarvis-gako-eremua"),
     gakoAhaztu: $("jarvis-gako-ahaztu"), gakoEgoera: $("jarvis-gako-egoera"),
-    elkarrizketa: $("jarvis-elkarrizketa"), elkTestua: $("jarvis-elkarrizketa-testua"), ez: $("jarvis-ez"), bai: $("jarvis-bai"),
+    oroimena: $("jarvis-oroimen-zerrenda"), elkarrizketa: $("jarvis-elkarrizketa"), elkTestua: $("jarvis-elkarrizketa-testua"), ez: $("jarvis-ez"), bai: $("jarvis-bai"),
   };
 
-  const historia = [];          // [{ rola: "user" | "model", testua }]; memorian bakarrik
+  const oroimena = oroimenaKargatu();
+  const hasi_ms = Date.now();
+  const gordetakoa = txataKargatu(hasi_ms);
+  let agurra = null;            // lo último que ha dicho al abrir el chat (null: todavía nada)
+  let agurraZain = false;       // chat recién abierto: falta saludar (espera a tener datos de la placa)
+  let aurrekoTenp = new Map();  // releId → temporizador de la valla en marcha, para contar cuándo acaba
+  const mezuak = [];            // pantailako txata: { mota, testua }; historiarekin batera gordetzen da (txataGorde)
+  const historia = gordetakoa.historia; // [{ rola: "user" | "model", testua }]: IAri bidaltzen zaiona
   let gemGakoa = gakoaKargatu(); // string | null
   let ia = laburpenaKargatu();   // azken IAren laburpena { laburpenGakoa, testua, sortua_ms } | null
   let laburpenDeia = { zain: false, azkena_ms: 0, errorea: null }; // errorea: { gakoa, kodea } azken hutsegitekoa
@@ -93,6 +117,11 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     el.mezuak.append(li);
     while (el.mezuak.children.length > MEZU_MAX) el.mezuak.firstElementChild.remove();
     el.mezuak.scrollTop = el.mezuak.scrollHeight;
+    if (mota !== "zain") {
+      mezuak.push({ mota, testua });
+      mezuak.splice(0, Math.max(0, mezuak.length - MEZU_MAX));
+      txataGorde({ mezuak, historia, agurra: agurra ?? gordetakoa.agurra }, Date.now());
+    }
     return li;
   }
 
@@ -110,13 +139,20 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     galdera = galdera.trim();
     if (galdera === "" || txatZain || proposamena) return;
     mezuaGehitu("user", galdera);
+    energizadoreaEntzun(galdera, oroimena, Date.now());
+    const aurrekoa = historia.at(-2)?.testua ?? "";
+    oroimenaMarraztu();
     // Hesiaren abisua erantzun GUZTIETAN begiratzen da, erroreetan ere (Google erorita badago, galdera arriskutsua da berdin)
     const erantzun = (gordina) => {
-      const testua = hesiAbisuarekin(galdera, gordina);
+      let testua = hesiAbisuarekin(galdera, gordina, aurrekoa);
+      // JARVIS no vigila: si la IA lo dice, el código lo aclara
+      if (/\bvigil(o|a|aré|ando)\b|estoy pendiente|estaré pendiente/i.test(testua) && !/no vigilo/i.test(testua)) testua += " Eso sí, solo con la app abierta: cerrada, quien avisa es la placa.";
       mezuaGehitu("jarvis", testua);
       if (ahotsez) esan(testua);
     };
     if (galdera.length > GALDERA_MAX_KARAKTERE) return erantzun(`La pregunta es demasiado larga: ${GALDERA_MAX_KARAKTERE} caracteres como máximo.`);
+    const nor = norNaiz(galdera);
+    if (nor) { historiaGehitu(galdera, nor); return erantzun(nor); }
     if (!gemGakoa) return erantzun(GEMINI_ERROREAK.gakorik_ez);
 
     txatZain = true;
@@ -127,15 +163,22 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
       const orain = Date.now();
       const gertaerak = iku.erregistroa?.gertaerak ?? null;
       const testuingurua = testuinguruaSortu(iku, gertaerak, gertaerakLaburtu(gertaerak, iku, orain), orain);
+      const hesia = iku.egoera?.releak?.find((r) => r.abisatu_berriz_piztean === true);
+      const ohiko_s = ohikoIraupena(oroimena), ohikoa = ohiko_s ? iraupenaTestua(ohiko_s) : null;
+      testuingurua.ahora = oraingoEgoera(iku, orain).map((x) => x.testua);
+      if (agurra) testuingurua.ya_dicho = agurra;
+      testuingurua.recados = oharBiziak(oroimena, orain).map((n) => oharTestua(n, orain));
+      if (oroimena.energizadorea) testuingurua.ahora.push(`La persona dijo ${noizEs(oroimena.energizadorea.noiz_ms, orain)} que desenchufó el energizador, y todavía no ha dicho que lo haya vuelto a enchufar.`);
       const aztarnaLehen = egoeraAztarna(iku);
-      const gorputza = txatEskaera(testuingurua, historia, galdera);
+      const gorputza = txatEskaera(testuingurua, historia, galdera, { hesiaPiztuta: hesia?.piztuta === true, ohikoa });
       const emaitza = await geminiBirritan(gemGakoa, gorputza);
       pentsatzen.remove();
       if (!emaitza.ok) return erantzun(GEMINI_ERROREAK[emaitza.errorea] ?? GEMINI_ERROREAK.erantzun_okerra);
       const irakurrita = erantzunaIrakurri(emaitza.json, [gorputza]); // iturriak: IAri bidalitako guztia (eskuliburua, datuak, historia, galdera)
       if (!irakurrita.ok) return erantzun(GEMINI_ERROREAK[irakurrita.errorea]);
       // Egoera ORAINGOA (Gemini-ren zain egon den bitartean aldatu daiteke), ez deia egitean zegoena
-      const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia(), { iraupenaGaldetu: iraupenaGaldetuBeharDa(galdera, historia) });
+      const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia(), { iraupenaGaldetu: iraupenaGaldetuBeharDa(galdera, historia), ohikoa });
+      const oharra = irakurrita.ekintzak.length === 0 && irakurrita.oharra?.testua ? oharraEgiaztatu(irakurrita.oharra, orain) : null;
       if (p.mota === "galdera") {
         // Galdera kodeak idazten du; IAren testua ez da erakusten, «ya lo he apagado» esan ez dezan
         // Elkarrizketa LEHENIK: huts egiten badu, txatean ez da «¿Lo hago?» elkarrizketarik gabe geratzen (segurtasun-berrikuspena)
@@ -145,6 +188,18 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
       } else if (p.mota === "ezin" || p.mota === "iraupena_falta") {
         historiaGehitu(galdera, p.testua);
         erantzun(p.testua);
+      } else if (oharra && datuAsmatuak(oharra.testua, [galdera, ...historia.map((h) => h.testua)]).length === 0) {
+        const t = oharraGehitu(oroimena, oharra) ? oharErantzuna(oharra, orain) : "No he podido guardarlo en este móvil: apúntalo tú, por si acaso.";
+        oroimenaMarraztu();
+        historiaGehitu(galdera, t);
+        erantzun(t);
+      } else if (irakurrita.ekintzak.length === 0 && irakurrita.oharra) {
+        // IAk «apuntado» esan dezake, baina ez da ezer gorde
+        const t = "No lo he apuntado: no me cuadra la fecha o el recado. Dímelo otra vez con el día, por ejemplo «recuérdame el 5 de enero que…».";
+        historiaGehitu(galdera, t);
+        erantzun(t);
+      } else if (irakurrita.asmatua) {
+        erantzun(GEMINI_ERROREAK.asmatua);
       } else if (egoeraAztarna(ikuspegia()) !== aztarnaLehen) {
         // IAren testua deia egitean zegoen egoerari buruzkoa da: bitartean aldatu bada, ez da erakusten (Codex)
         erantzun("El estado de la cuadra ha cambiado mientras pensaba. Vuelve a preguntármelo.");
@@ -176,7 +231,7 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
 
   function mikrofonoaMarkatu(entzutenAri) {
     el.mikrofonoa.setAttribute("aria-pressed", String(entzutenAri));
-    el.mikrofonoa.textContent = entzutenAri ? "Escuchando… (toca para parar)" : "Hablar";
+    el.mikrofonoa.lastElementChild.textContent = entzutenAri ? "Escuchando… Toca para parar" : "Hablar";
   }
 
   function entzuteaGelditu() {
@@ -208,6 +263,28 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
 
   el.mikrofonoa.hidden = !ahotsaBadago();
   el.mikrofonoa.addEventListener("click", mikrofonoaAldatu);
+  el.galdera.addEventListener("focus", entzuteaGelditu); // idaztera doa
+
+  // Beheko botoia: txata ireki eta zuzenean entzuten hasi. Ukitze berean: iOS-ek mikrofonoa horrela bakarrik uzten du
+  el.hitzEgin.addEventListener("click", () => {
+    el.txata.show();
+    el.barra.hidden = true;
+    agurraZain = true;
+    eguneratu();
+    el.mezuak.scrollTop = el.mezuak.scrollHeight; // itxita zegoela iritsitakoek ezin zuten korritu
+    if (!ahotsaBadago()) return el.galdera.focus();
+    el.mikrofonoa.focus();
+    mikrofonoaAldatu();
+  });
+  function txataItxi() {
+    entzuteaGelditu();
+    globalThis.speechSynthesis?.cancel();
+    el.txata.close();
+    el.barra.hidden = false;
+    el.hitzEgin.focus();
+  }
+  el.txataItxi.addEventListener("click", txataItxi);
+  el.txata.addEventListener("keydown", (g) => { if (g.key === "Escape") txataItxi(); }); // show()-k ez du Esc berez kudeatzen
 
   // -------------------------------------------------------------------------
   // Elkarrizketa: «¿Lo hago?». Agindu bakarra irteten da hemendik, eta «Sí» ukitu ondoren bakarrik.
@@ -247,8 +324,8 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   // (bestela, «¿se ha activado?» galdetzean ekintza berriro proposatzen zuen; iPhone-ko proba, 2026-12-21)
   // sarrera: zein historia-txandari dagokion (aginduarena); bitartean beste galdera bat egin bada, ez azkenari (Codex)
   function emaitzaJakinarazi(testua, historian = testua, sarrera = historia.at(-1)) {
-    mezuaGehitu("sistema", testua);
     if (sarrera?.rola === "model") sarrera.testua += `\n[Resultado: ${historian}]`;
+    mezuaGehitu("sistema", testua); // azkena: historia ere gordetzen du
   }
 
   function proposamenaUtzi() {
@@ -284,8 +361,9 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     }
     if (bidalita) jarraipenak.push({ ...p.ekintza, izena, bidalita_ms: Date.now(), sarrera });
     emaitzaJakinarazi(bidalita
-      ? `Orden enviada; ahora miro si el ESP32 la confirma.`
+      ? "Enviado. Espero a que la placa lo confirme."
       : `No se ha enviado: el servidor no ha aceptado la orden o ya no se podía mandar. Mira la tarjeta de ${izena}.`, undefined, sarrera);
+    if (bidalita && !ordutegia && !piztu && releId === "pastor") { itzaltzeaGogoratu(oroimena, iraupena_s); oroimenaMarraztu(); }
   });
 
   // Galdera irekita dagoen bitartean egoera aldatzen bada, ixten da (eguneratu()-k deitzen du, segundoro eta mezu bakoitzean)
@@ -304,6 +382,41 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     }
     if (arrazoia) elkarrizketaItxi(`${arrazoia} Pregunta cerrada: no se ha enviado nada.`);
   }
+
+  // -------------------------------------------------------------------------
+  // Oroimena: gogoratzen duena ikusi eta ezabatu
+  // -------------------------------------------------------------------------
+
+  function oroimenaMarraztu() {
+    const zerrenda = oroimenZerrenda(oroimena, Date.now());
+    el.oroimena.replaceChildren(...zerrenda.map((x) => {
+      const li = document.createElement("li"), p = document.createElement("p"), b = document.createElement("button");
+      p.textContent = x.testua;
+      b.type = "button";
+      b.className = "botoia botoia--isila";
+      b.textContent = x.botoia;
+      b.setAttribute("aria-label", `${x.botoia}: ${x.testua}`);
+      b.addEventListener("click", () => {
+        x.ahaztu();
+        if (!oroimenaGorde(oroimena)) mezuaGehitu("sistema", "No he podido guardar el cambio en este móvil: al volver a abrir la app lo recordaré otra vez.");
+        oroimenaMarraztu();
+      });
+      li.append(p, b);
+      return li;
+    }));
+    if (!zerrenda.length) {
+      const li = document.createElement("li");
+      li.textContent = "Nada por ahora. Dime «recuérdame que…» y lo apunto aquí.";
+      el.oroimena.append(li);
+    }
+  }
+
+  // Aurreko txata berreskuratu. Erdian geratutako galdera edo agindu bat ez da «egina» bezala utzi behar.
+  for (const m of gordetakoa.mezuak) mezuaGehitu(m.mota, m.testua);
+  const azkena = gordetakoa.mezuak.at(-1)?.testua ?? "";
+  if (/¿Lo hago\?$/.test(azkena)) emaitzaJakinarazi("La app se cerró antes de que contestaras: no se ha enviado nada.");
+  else if (/Espero a que la placa lo confirme\.$/.test(azkena)) emaitzaJakinarazi("La app se cerró antes de ver la confirmación: mira cómo está en su tarjeta.");
+  oroimenaMarraztu();
 
   // -------------------------------------------------------------------------
   // Gakoa
@@ -423,11 +536,13 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     if (zain && Date.now() - bidalita_ms < JARRAIPEN_MUGA_MS) return;
     jarraipenak.splice(jarraipenak.indexOf(j), 1);
     const rele = iku.egoera?.releak?.find((r) => r.id === releId);
-    const egoera = (p) => (p ? "encendido" : "apagado");
     let testua = `El ESP32 todavía no lo ha confirmado. Mira la tarjeta de ${izena}.`;
-    if (rele && ordutegia) {
+    const b = iku.baztertua;
+    if (b && b.releId === releId && b.ordutegia === Boolean(ordutegia) && b.noiz_ms >= bidalita_ms) {
+      testua = `La placa no ha aceptado la orden: ${BAZTERTZE_MOTIBOAK[b.errorea] ?? `motivo «${b.errorea}»`}. No ha cambiado nada.`;
+    } else if (rele && ordutegia) {
       if (objektua(rele.ordutegia) && ordutegiBera(rele.ordutegia, ordutegia)) {
-        testua = `El ESP32 ha confirmado el horario nuevo de ${izena}.${ordutegiaOrainBete(rele, iku.egoera.ordua_s)}`;
+        testua = `Hecho. La placa ya tiene el horario nuevo de ${izenaEs(rele)}.${ordutegiaOrainBete(rele, iku.egoera.ordua_s)}`;
       }
     } else if (rele && rele.piztuta === piztu) {
       const t = rele.tenporizadorea;
@@ -435,9 +550,9 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
       // tenporizadore bat «baieztatutzat» hartuko litzateke, gailuak agindua baztertuta ere (Codex)
       const guria = Number.isFinite(t?.amaiera_s) && Math.abs(t.amaiera_s - (bidalita_ms / 1000 + iraupena_s)) <= ERLOJU_ZUZENKETA_S;
       if (iraupena_s > 0 && t?.piztuta === piztu && guria) {
-        testua = `El ESP32 lo ha confirmado: ${izena} ${egoera(piztu)} hasta las ${ORDU_FORMATUA.format(t.amaiera_s * 1000)}; después, ${egoera(t.ondoren)}.`;
+        testua = `Hecho. ${handiz(izenaEs(rele))}, ${egoeraEs(rele, piztu)} hasta las ${ORDU_FORMATUA.format(t.amaiera_s * 1000)}; después, ${egoeraEs(rele, t.ondoren)}.`;
       } else if (iraupena_s === 0 && !t) {
-        testua = `El ESP32 lo ha confirmado: ${izena} ${egoera(piztu)}.`;
+        testua = `Hecho. ${handiz(izenaEs(rele))} está ${egoeraEs(rele, piztu)}, confirmado por la placa.`;
       }
     }
     emaitzaJakinarazi(testua, testua, sarrera);
@@ -461,8 +576,33 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     return ` Ahora está ${rele.piztuta ? "encendido" : "apagado"} y, según ese horario, debería estar ${piztu ? "encendido" : "apagado"}: puedes cambiarlo en su tarjeta.`;
   }
 
+  // Lo que JARVIS dice sin que le pregunten: al abrir el chat; y cuando un temporizador de la valla acaba con la app abierta
+  function bereKabuz(iku) {
+    const orain = Date.now();
+    // Saluda al abrir el chat, no al abrir la app: si no, «la valla está encendida» podría leerse cuando ya está apagada.
+    // Al reabrirlo, solo si ha cambiado algo.
+    if (agurraZain && ((iku.linean && iku.egoera && iku.freskoa) || orain - hasi_ms > 6000)) {
+      agurraZain = false;
+      const edukia = (t) => t?.replace(/^Buen[^.]*\. /, ""); // «Buenos días» / «Buenas tardes» gabe
+      const oraintxe = gordetakoa.noiz_ms !== null && orain - gordetakoa.noiz_ms < AGURRA_ISILIK_MS;
+      const lehena = agurra === null, aurrekoa = agurra ?? (oraintxe ? gordetakoa.agurra : null);
+      agurra = hasierakoMezua(iku, oroimena, orain);
+      if (edukia(agurra) !== edukia(aurrekoa)) mezuaGehitu("jarvis", lehena ? agurra : edukia(agurra));
+    }
+    if (!iku.linean) return;
+    for (const r of iku.egoera?.releak ?? []) {
+      if (r.abisatu_berriz_piztean !== true) continue;
+      const lehen = aurrekoTenp.get(r.id);
+      if (lehen && !r.tenporizadorea && r.piztuta && orain >= lehen.amaiera_s * 1000 - 5000) {
+        emaitzaJakinarazi(`La valla ha vuelto a encenderse a las ${orduaEs(lehen.amaiera_s * 1000)}. Cuenta con que tiene corriente.`);
+      }
+      aurrekoTenp.set(r.id, r.tenporizadorea && !r.piztuta ? r.tenporizadorea : null);
+    }
+  }
+
   function eguneratu() {
     const iku = ikuspegia();
+    bereKabuz(iku);
     laburpenaMarraztu(iku, Date.now());
     elkarrizketaZaindu(iku);
     jarraipenaBegiratu(iku);

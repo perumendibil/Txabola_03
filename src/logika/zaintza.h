@@ -11,15 +11,18 @@
 // ---------------------------------------------------------------------------
 
 enum class GertaeraMota : uint8_t { ABIARAZTEA, WIFI_ETENA, MQTT_ETENA, ORDUA_LORTUA, LEHENETSIA, BILTEGI_ERROREA,
-                                 TENPORIZADOREA_HASI, TENPORIZADOREA_AMAITU };   // xehetasuna = errele-indizea, iraupena_s = iraupena
+                                 TENPORIZADOREA_HASI, TENPORIZADOREA_AMAITU,     // xehetasuna = errele-indizea, iraupena_s = iraupena
+                                 // Errelearen aldaketak, nork egin dituen: app-ak (JARVIS barne) edo ordutegiak. xehetasuna = errele-indizea.
+                                 ESKUZ_PIZTU, ESKUZ_ITZALI, ORDUTEGIAK_PIZTU, ORDUTEGIAK_ITZALI };   // NVS-n zenbakia doa: berriak beti amaieran
 
 struct Gertaera {
     int64_t ordua_s;       // UTC; -1 = ezezaguna (ordua lortzean zuzentzen da)
     uint32_t abiaraztea;   // abiarazte-zenbakia (NVS-n)
     uint32_t piztuta_s;    // abiaraztetik igarotako segundoak, gertaera gertatu zenean
     GertaeraMota mota;
+    uint8_t kopurua;       // zenbat eten bildu diren hemen (1 = bakarra). ordua_s eta piztuta_s lehenengoarenak dira
     int16_t xehetasuna;    // motaren araberakoa: ikus PLAN.md «Códigos del contrato»
-    uint32_t iraupena_s;
+    uint32_t iraupena_s;   // bildutako etenetan, guztien batura
 };
 
 // Eraztuna: hasiera = zaharrenaren indizea. Lehen-sarrerako hasieratzea: Erregistroa e = {};
@@ -29,7 +32,8 @@ struct Erregistroa {
     uint8_t hasiera;
 };
 
-// Beteta badago, zaharrena gainidazten du.
+// Beteta badago, zaharrena gainidazten du. Etenak (WIFI_ETENA, MQTT_ETENA): abiarazte bereko mota eta arrazoi bereko azkena
+// ETEN_TALDE_S baino lehenago hasi bada, hari gehitzen zaizkio (kopurua eta iraupena), tokirik bete gabe.
 void erregistroa_gehitu(Erregistroa* e, const Gertaera& g);
 
 // Abiarazte honetako gertaerei (abiaraztea == zenbakia) ordua jartzen die, ordurik gabe zeudenei:
@@ -65,6 +69,7 @@ struct KonexioErabakia {
     bool saiatu;                        // deitu konektatzen_saiatu()-ri (wifirik ez → WiFi.begin; wifia bai → MQTT)
     bool berrabiarazi;                  // MQTT gabe berrabiarazteko mugara iritsi da
     GertaeraMota amaitutako_etena;      // WIFI_ETENA edo MQTT_ETENA; etenaldia_s > 0 denean bakarrik esanguratsua
+    bool mqtt_etena_hasi_da;            // MQTT oraintxe galdu da, wifia egonik: arrazoia orain irakurri behar da (konektatzean galtzen da)
     uint32_t etenaldia_s;               // 0 = ez da etenik amaitu. Gertaera bat ≥ ETEN_LABUR_MAX_S (30) denean bakarrik dago
 };
 

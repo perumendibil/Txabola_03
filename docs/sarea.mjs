@@ -3,7 +3,7 @@
 // Kontratua: PLAN.md, «Interfaces · 8». MQTT.js 5.x docs/vendor/-en dago (CDNrik ez).
 import mqtt from "./vendor/mqtt.esm.js";
 import {
-  GAIA_EGOERA, GAIA_KONEKTATUTA, GAIA_ERREGISTROA, GAIA_ERANTZUNA, AGINDU_MUGA_MS, saioaBalidatu,
+  GAIA_EGOERA, GAIA_KONEKTATUTA, GAIA_ERREGISTROA, GAIA_ERANTZUNA, AGINDU_MUGA_MS, saioaBalidatu, egoeraIrakurri,
 } from "./logika.mjs";
 
 // EMQX Serverless-en kontua oraindik ez dago sortuta. Sortzean, kontsolan «Connection address» eta WSS portua
@@ -14,6 +14,7 @@ const BIRKONEXIO_TARTEA_MS = 5000; // sarea bueltatzean 5 s-ko barruan saiatzen 
 const KONEXIO_MUGA_MS = 10000; // CONNACK ez bada iristen 10 s-tan, saiakera hori bertan behera
 const KEEPALIVE_S = 30; // mugikorrean lotura hilda dagoela hurbilago antzemateko (MQTT.js: 60 lehenetsia)
 const SAIO_GAKOA = "txabola.saioa";
+const EGOERA_GAKOA = "txabola.azken_egoera";
 
 // Brokerrak onartzen ez duen sarbidea (MQTT 5 CONNACK): ez da berriro saiatzen, bestela mugikorrak
 // pasahitz txarrarekin brokerra jotzen egongo litzateke.
@@ -192,4 +193,25 @@ export function saioaKargatu() {
 
 export function saioaAhaztu() {
   globalThis.localStorage.removeItem(SAIO_GAKOA);
+  globalThis.localStorage.removeItem(EGOERA_GAKOA);
+}
+
+// Gailuaren azken egoera (mezua bere horretan), internetik gabe irekitzean ere azkena zein zen esateko.
+export function azkenEgoeraGorde(testua) {
+  try {
+    globalThis.localStorage.setItem(EGOERA_GAKOA, testua);
+  } catch (e) {
+    console.warn("azken egoera ez da gorde:", e.message); // modu pribatua: estimazioa app-a irekita dagoen bitartean bakarrik
+  }
+}
+
+/** → egoera (logika.mjs: egoeraIrakurri-ren datuak) | null (ezer ez, edo hautsita / beste bertsio batekoa) */
+export function azkenEgoeraKargatu() {
+  try {
+    const e = egoeraIrakurri(globalThis.localStorage.getItem(EGOERA_GAKOA) ?? "");
+    return e.ok ? e.datuak : null;
+  } catch (e) {
+    console.warn("azken egoera ezin da irakurri:", e.message);
+    return null;
+  }
 }

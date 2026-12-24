@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import mqtt from "../docs/vendor/mqtt.esm.js";
-import { konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu, BROKER_URL } from "../docs/sarea.mjs";
+import { konektatu, argitaratu, deskonektatu, saioaGorde, saioaKargatu, saioaAhaztu, azkenEgoeraGorde, azkenEgoeraKargatu, BROKER_URL } from "../docs/sarea.mjs";
 import {
   egoeraIrakurri, erantzunaIrakurri, erregistroaIrakurri, releAgindua, ordutegiAgindua, zainDaudenakEguneratu, GAIA_EGOERA,
   GAIA_KONEKTATUTA, GAIA_ERREGISTROA,
@@ -241,6 +241,9 @@ test("simulagailua: tenporizadorea sustitutzen da → aurreko egoera lehenengoar
     await bidali(releAgindua("pastor", false, Date.now())); // eskuzkoa: tenporizadorea kentzen du eta egoera horretan geratzen da
     assert.equal(sim.egoera.releak[0].tenporizadorea, null);
     assert.equal(sim.egoera.releak[0].piztuta, false);
+    await bidali(releAgindua("pastor", false, Date.now())); // errepikatua: ez da berriz apuntatzen
+    const motak = erregistroaIrakurri(k.mezuak.filter((m) => m.gaia === GAIA_ERREGISTROA).at(-1).testua).datuak.gertaerak.map((g) => g.mota);
+    assert.deepEqual(motak.slice(-2), ["tenporizadorea_hasi", "eskuz_itzali"]);
   } finally { if (k.bezeroa) deskonektatu(k.bezeroa); await sim.itxi(); await b.itxi(); }
 });
 
@@ -533,6 +536,21 @@ test("saioa: gorde, kargatu eta ahaztu", () => {
   saioaAhaztu();
   assert.equal(saioaKargatu(), null);
   assert.throws(() => saioaGorde({ erabiltzailea: "", pasahitza: "x" }), RangeError);
+});
+
+test("azken egoera: gorde, kargatu; zaborra → null; saioa ahaztean hura ere bai", () => {
+  const ls = localStorageFalsua();
+  Object.defineProperty(globalThis, "localStorage", { value: ls, configurable: true, writable: true });
+  assert.equal(azkenEgoeraKargatu(), null);
+  const testua = readFileSync(new URL("./datuak/egoera.json", import.meta.url), "utf8");
+  azkenEgoeraGorde(testua);
+  assert.equal(azkenEgoeraKargatu().releak[0].id, "pastor");
+  saioaAhaztu();
+  assert.equal(ls.datuak.size, 0);
+  for (const zaborra of ["{hautsita", "", "null", "{\"bertsioa\":1}"]) {
+    azkenEgoeraGorde(zaborra);
+    assert.equal(azkenEgoeraKargatu(), null, zaborra);
+  }
 });
 
 test("saioa: localStorage-n zaborra badago → null, ez salbuespena", () => {

@@ -36,5 +36,15 @@ TenporizadoreEkintza tenporizadorea_ebaluatu(Tenporizadorea* t, bool* piztuta, i
 // Amaieran izango den egoera: aurrekoa, eta ordutegiak amaiera_s arte aldaketaren bat egin badu, hura.
 bool tenporizadorea_ondoren(const Tenporizadorea& t, const Ordutegia& o, const Kokapena& k);
 
+// Ordutegia ordezkatzen du. Lehenengo, ordutegi ZAHARRAK orain arte egin beharreko azken aldaketa jasotzen da (tenporizadore batek
+// ezkutatuta egon daiteke): bestela galdu egingo litzateke. Gero dena «orain» apuntatzen da: bestela, ordutegi berriaren iraganeko
+// aldaketa bat beteko litzateke. Bietan hesia orduak itzalita gera liteke. Tenporizadorea martxan badago, «aurreko_*» aldatzen dira.
+void ordutegi_berria_ezarri(Tenporizadorea* t, Ordutegia* o, bool* piztuta, int64_t* azken_aldaketa_s, const Ordutegia& berria,
+                            int64_t orain_s, const Kokapena& k);
+
+// true = errele itzali bat inork ez du berez piztuko laster: ez dago tenporizadorerik, eta ordutegiak ez du itzalita nahi
+// (ordutegirik gabe, edo piztuta egon beharko lukeen orduan eskuz itzalita). Deitzaileak ziurtatzen du itzalita dagoela.
+bool itzalita_ahaztuta(const Tenporizadorea& t, const Ordutegia& o, int64_t orain_s, const Kokapena& k);
+
 // Tenporizadorea bertan behera uzten du (eskuzko egoera-agindu batek). Deitzaileak ezartzen du eskatutako egoera.
 void tenporizadorea_utzi(Tenporizadorea* t);

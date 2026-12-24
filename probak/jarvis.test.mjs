@@ -8,6 +8,9 @@ import {
   GEMINI_ERROREAK, LABURPEN_ERROREAK, HISTORIA_MAX_TXANDA, GALDERA_MAX_KARAKTERE, galderaBakarrikDa,
   HESI_ABISUA, hesiAbisuarekin, iraupenaGaldetuBeharDa, ordutegiJarraipena, datuAsmatuak,
 } from "../docs/jarvis.mjs";
+import {
+  oroimenaKargatu, hasierakoMezua, norNaiz, energizadoreaEntzun, oroimenZerrenda, oharraEgiaztatu, oharErantzuna, txataGorde, txataKargatu, noizEs,
+} from "../docs/nortasuna.mjs";
 import { gertaerakLaburtu } from "../docs/laburpena.mjs";
 import { egoeraIrakurri, erregistroaIrakurri } from "../docs/logika.mjs";
 
@@ -50,21 +53,21 @@ test("relé: encender -> pregunta con el nombre del relé que da egoera", () => 
   const iku = piztuta(ikuspegia(), "pastor", false);
   const e = ekintza({ rele_id: "pastor", piztu: true }, iku);
   assert.equal(e.mota, "galdera");
-  assert.equal(e.galdera, "Ahora: apagado.\nMe has pedido encender Pastorea. Ojo: la valla tendrá corriente. ¿Lo hago?");
+  assert.equal(e.galdera, "Voy a encender la valla, que está apagada. Tendrá corriente: que no haya nadie en el hilo. ¿Lo hago?");
   assert.deepEqual(e.ekintza, { releId: "pastor", piztu: true, iraupena_s: 0 });
 });
 
 test("relé: apagar la luz sin temporizador", () => {
   const iku = piztuta(ikuspegia(), "oiloargi", true);
-  assert.equal(ekintza({ rele_id: "oiloargi", piztu: false }, iku).galdera, "Ahora: encendido.\nMe has pedido apagar Oilo argia (salvo que el horario decida otra cosa). ¿Lo hago?");
+  assert.equal(ekintza({ rele_id: "oiloargi", piztu: false }, iku).galdera, "Voy a apagar la luz de las gallinas, que está encendida, salvo que su horario mande otra cosa. ¿Lo hago?");
 });
 
-test("temporizador: 600 s -> «durante 10 min; después volverá a estar encendido», con el aviso de la valla", () => {
+test("temporizador: 600 s -> «10 min», cómo está ahora y cómo quedará, con el aviso de la valla", () => {
   const e = ekintza({ rele_id: "pastor", piztu: false, iraupena_s: 600 });
   assert.equal(e.mota, "galdera");
   assert.deepEqual(e.ekintza, { releId: "pastor", piztu: false, iraupena_s: 600 });
-  assert.match(e.galdera, /apagar Pastorea durante 10 min; después volverá a estar encendido\./);
-  assert.match(e.galdera, /Ojo: la valla puede volver a tener corriente\. No toques el hilo sin desenchufar antes el energizador a mano\./);
+  assert.match(e.galdera, /apagar la valla 10 min\. Ahora está encendida y después volverá a estarlo\./);
+  assert.match(e.galdera, /Puede volver a tener corriente: no toques el hilo sin desenchufar antes el energizador, a mano\./);
 });
 
 // Codex: el Pastorea apagado y con un horario que lo enciende durante el temporizador → también avisa
@@ -72,8 +75,8 @@ test("temporizador: apagar el Pastorea ya apagado, con horario activado -> «sal
   const iku = piztuta(ikuspegia(), "pastor", false, { ordutegia: ordutegiaFranjak([{ piztu: "13:10", itzali: "13:20", egunak: "1000000" }]) });
   const e = ekintza({ rele_id: "pastor", piztu: false, iraupena_s: 900 }, iku);
   assert.equal(e.mota, "galdera");
-  assert.match(e.galdera, /salvo que el horario decida otra cosa/);
-  assert.match(e.galdera, /la valla puede volver a tener corriente/);
+  assert.match(e.galdera, /salvo que su horario mande otra cosa/);
+  assert.match(e.galdera, /Puede volver a tener corriente/);
 });
 
 // Codex: egoera rota (egoeraIrakurri no la deja pasar, pero) → 'ezin', nunca una excepción
@@ -86,28 +89,28 @@ test("egoera rota: relé null o tarteak null -> 'ezin', sin excepción", () => {
   ezinDa(ekintza({ rele_id: "oiloargi", ordutegia: ordutegia([{ piztu: "18:00", itzali: "20:00" }]) }, sinTarteak));
 });
 
-test("temporizador: la luz apagada, encendida 90 min -> «1 h 30 min; después volverá a estar apagado», sin aviso de valla", () => {
+test("temporizador: la luz apagada, encendida 90 min -> «1 h 30 min», después apagada, sin aviso de valla", () => {
   const e = ekintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 5400 });
-  assert.match(e.galdera, /encender Oilo argia durante 1 h 30 min; después volverá a estar apagado/);
+  assert.match(e.galdera, /encender la luz de las gallinas 1 h 30 min\. Ahora está apagada y después volverá a estarlo/);
   assert.doesNotMatch(e.galdera, /valla/);
 });
 
 test("temporizador: duraciones no redondas y los extremos del rango", () => {
-  assert.match(ekintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 90 }).galdera, /durante 1 min 30 s;/);
-  assert.match(ekintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 60 }).galdera, /durante 1 min;/);
-  assert.match(ekintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 86400 }).galdera, /durante 24 h;/);
+  assert.match(ekintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 90 }).galdera, /gallinas 1 min 30 s\./);
+  assert.match(ekintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 60 }).galdera, /gallinas 1 min\./);
+  assert.match(ekintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 86400 }).galdera, /gallinas 24 h\./);
 });
 
 test("temporizador con un temporizador ya en marcha: «después» sale de ondoren y avisa de que lo sustituye", () => {
   const iku = piztuta(ikuspegia(), "pastor", false, { tenporizadorea: { amaiera_s: ORAIN_S + 300, piztuta: false, ondoren: true } });
   const e = ekintza({ rele_id: "pastor", piztu: false, iraupena_s: 600 }, iku);
-  assert.match(e.galdera, /después volverá a estar encendido/);
-  assert.match(e.galdera, /sustituye al temporizador/);
+  assert.match(e.galdera, /Ahora está apagada y después quedará encendida/);
+  assert.match(e.galdera, /Sustituye al temporizador/);
 });
 
 test("temporizador con horario activado: avisa de que el horario puede decidir", () => {
   const e = ekintza({ rele_id: "oiloargi", piztu: true, iraupena_s: 600 });
-  assert.match(e.galdera, /\(salvo que el horario decida otra cosa\)/);
+  assert.match(e.galdera, /salvo que su horario mande otra cosa/);
 });
 
 test("orden sin temporizador con un temporizador en marcha del mismo estado: no es «ya está», cancela el temporizador", () => {
@@ -118,8 +121,8 @@ test("orden sin temporizador con un temporizador en marcha del mismo estado: no 
 });
 
 test("relé: el estado que ya tiene, sin temporizador -> ezin", () => {
-  ezinDa(ekintza({ rele_id: "pastor", piztu: true }), /Pastorea ya está encendido/);
-  ezinDa(ekintza({ rele_id: "oiloargi", piztu: false }), /Oilo argia ya está apagado/);
+  ezinDa(ekintza({ rele_id: "pastor", piztu: true }), /^La valla ya está encendida\.$/);
+  ezinDa(ekintza({ rele_id: "oiloargi", piztu: false }), /^La luz de las gallinas ya está apagada\.$/);
 });
 
 test("[] -> ezer", () => {
@@ -199,7 +202,7 @@ test("horario: oiloargi 07:00-09:00 lun-vie -> pregunta con «Ahora:» y «Nuevo
   const e = ekintza({ rele_id: "oiloargi", ordutegia: ordutegia([{ piztu: "07:00", itzali: "09:00", egunak: "1111100" }, { piztu: "18:00", itzali: "21:30" }]) });
   assert.equal(e.mota, "galdera");
   assert.equal(e.galdera, [
-    "Me has pedido cambiar el horario de Oilo argia.",
+    "Cambio el horario de la luz de las gallinas.",
     "Ahora: 07:00–09:00 (lun–vie).",
     "Nuevo: 07:00–09:00 (lun–vie), 18:00–21:30 (todos los días).",
     "¿Lo hago?",
@@ -231,7 +234,7 @@ test("horario: el Pastorea con un horario activado lleva el «Ojo»; desactivado
 test("horario: modo luz 15:00 -> «modo luz, 15:00 h de luz al día»", () => {
   const e = ekintza({ rele_id: "oiloargi", ordutegia: { gaituta: true, mota: "argia", argi_orduak: "15:00" } });
   assert.equal(e.mota, "galdera");
-  assert.match(e.galdera, /Nuevo: modo luz, 15:00 h de luz al día \(el gailua calcula las horas con el sol\)\./);
+  assert.match(e.galdera, /Nuevo: modo luz, 15:00 h de luz al día \(la placa calcula las horas con el sol\)\./);
   assert.deepEqual(e.ekintza.ordutegia, { gaituta: true, mota: "argia", tarteak: [], argi_orduak: "15:00" });
   // límites de la luz: 01:00 y 20:00 valen
   assert.equal(ekintza({ rele_id: "oiloargi", ordutegia: { gaituta: true, mota: "argia", argi_orduak: "01:00" } }).mota, "galdera");
@@ -305,8 +308,8 @@ const erantzuna = (edukia, finishReason = "STOP") =>
 
 test("erantzunaIrakurri: JSON bueno, con y sin ekintzak (el resumen no las lleva)", () => {
   const a = { rele_id: "pastor", piztu: true };
-  assert.deepEqual(erantzunaIrakurri(erantzuna({ testua: "Hola", ekintzak: [a] })), { ok: true, testua: "Hola", ekintzak: [a] });
-  assert.deepEqual(erantzunaIrakurri(erantzuna({ testua: "Dena ondo" })), { ok: true, testua: "Dena ondo", ekintzak: [] });
+  assert.deepEqual(erantzunaIrakurri(erantzuna({ testua: "Hola", ekintzak: [a] })), { ok: true, testua: "Hola", ekintzak: [a], oharra: null, asmatua: false });
+  assert.deepEqual(erantzunaIrakurri(erantzuna({ testua: "Dena ondo" })), { ok: true, testua: "Dena ondo", ekintzak: [], oharra: null, asmatua: false });
 });
 
 test("erantzunaIrakurri: bloqueada -> 'blokeatuta'", () => {
@@ -457,18 +460,18 @@ test("datos inventados: hora o número que no está en los datos -> 'asmatua'; l
 test("txatEskaera: castellano, esquema con ekintzak y ordutegia, opcionales fuera de required", () => {
   const t = testuinguruaSortu(ikuspegia(), [], null, ORAIN_MS);
   const g = txatEskaera(t, [{ rola: "user", testua: "hola" }, { rola: "model", testua: "buenas" }], "¿Está encendida la luz?");
-  assert.match(g.systemInstruction.parts[0].text, /CASTELLANO/);
+  assert.match(g.systemInstruction.parts[0].text, /Hablas en castellano y de tú/);
   assert.match(g.systemInstruction.parts[0].text, /No digas nunca que has hecho algo/);
-  assert.match(g.systemInstruction.parts[0].text, /horario ENTERO/);
+  assert.match(g.systemInstruction.parts[0].text, /horario: .*siempre ENTERO/);
   // Txatak ez ditu arauen puntuak jasotzen (euskaraz daude); gainerako datu guztiak bai
-  const { puntuak, ...txatekoa } = t;
+  const { puntuak, atencion, ...txatekoa } = t;
   assert.ok(g.systemInstruction.parts[0].text.includes(JSON.stringify(txatekoa)));
   assert.ok(!g.systemInstruction.parts[0].text.includes('"puntuak"'));
-  assert.match(g.systemInstruction.parts[0].text, /QUIÉN ERES Y QUÉ PUEDES HACER/);
+  assert.match(g.systemInstruction.parts[0].text, /tú propones y la persona decide tocando «Sí»/);
   assert.deepEqual(g.contents.map((c) => c.role), ["user", "model", "user"]);
   assert.equal(g.contents.at(-1).parts[0].text, "¿Está encendida la luz?");
   const e = g.generationConfig.responseSchema;
-  assert.deepEqual(e.required, ["testua", "ekintzak"]);
+  assert.deepEqual(e.required, ["testua", "ekintzak", "oharra"]);
   assert.equal(e.properties.ekintzak.type, "ARRAY");
   const item = e.properties.ekintzak.items;
   assert.deepEqual(item.required, ["rele_id", "iraupena_s"]);
@@ -507,13 +510,13 @@ test("GEMINI_ERROREAK y LABURPEN_ERROREAK: todas las claves del plan, con frase"
 test("jarvis.mjs no importa sarea.mjs ni nada que publique", () => {
   const kodea = readFileSync(new URL("../docs/jarvis.mjs", import.meta.url), "utf8");
   const inportak = [...kodea.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
-  assert.deepEqual(inportak.sort(), ["./aurkezpena.mjs", "./laburpena.mjs", "./logika.mjs"]);
+  assert.deepEqual(inportak.sort(), ["./aurkezpena.mjs", "./laburpena.mjs", "./logika.mjs", "./nortasuna.mjs"]);
   assert.doesNotMatch(kodea, /argitaratu|sarea\.mjs|fetch|localStorage|document\./);
 });
 
 // PLAN-jarvis.md, «Las dos puertas»: ningún archivo de JARVIS puede publicar por su cuenta
 test("Ningún archivo de JARVIS importa sarea.mjs ni usa argitaratu", () => {
-  for (const izena of ["jarvis.mjs", "laburpena.mjs", "gemini.mjs", "ahotsa.mjs", "jarvis-pantaila.js"]) {
+  for (const izena of ["jarvis.mjs", "laburpena.mjs", "gemini.mjs", "ahotsa.mjs", "nortasuna.mjs", "jarvis-pantaila.js"]) {
     const kodea = readFileSync(new URL(`../docs/${izena}`, import.meta.url), "utf8");
     assert.doesNotMatch(kodea, /import[^;]*sarea\.mjs/, `${izena} inportatzen du sarea.mjs`);
     assert.doesNotMatch(kodea, /\bargitaratu\b/, `${izena} aipatzen du argitaratu`);
@@ -533,9 +536,9 @@ test("seguridad: apagar el Pastorea sin temporizador con horario activado -> «s
   const iku = ikuspegia();
   iku.egoera.releak[0].ordutegia = ordutegiaFranjak([{ piztu: "06:00", itzali: "22:00", egunak: "1111111" }]);
   const e = ekintza({ rele_id: "pastor", piztu: false }, iku);
-  assert.equal(e.galdera, "Ahora: encendido.\nMe has pedido apagar Pastorea (salvo que el horario decida otra cosa). Ojo: la valla puede volver a tener corriente. No toques el hilo sin desenchufar antes el energizador a mano. ¿Lo hago?");
+  assert.equal(e.galdera, "Voy a apagar la valla, que está encendida, salvo que su horario mande otra cosa. Puede volver a tener corriente: no toques el hilo sin desenchufar antes el energizador, a mano. ¿Lo hago?");
   // sin horario también avisa: otra persona puede volver a encenderla
-  assert.equal(ekintza({ rele_id: "pastor", piztu: false }).galdera, "Ahora: encendido.\nMe has pedido apagar Pastorea. Ojo: la valla puede volver a tener corriente. No toques el hilo sin desenchufar antes el energizador a mano. ¿Lo hago?");
+  assert.equal(ekintza({ rele_id: "pastor", piztu: false }).galdera, "Voy a apagar la valla, que está encendida. Puede volver a tener corriente: no toques el hilo sin desenchufar antes el energizador, a mano. ¿Lo hago?");
 });
 
 test("seguridad: horario activado sin franjas no lleva el «Ojo» (no apaga nada)", () => {
@@ -590,7 +593,7 @@ test("pregunta marcada («pregunto», «es una pregunta») -> el esquema no deja
     assert.ok(txatEskaera({}, [], g).generationConfig.responseSchema.properties.ekintzak, g);
   }
   // Sin marca, la instrucción general: preguntar por una acción hecha no es pedir que se repita
-  assert.match(txatEskaera({}, [], "hola").systemInstruction.parts[0].text, /preguntar por una acción ya hecha no es pedir que se repita/);
+  assert.match(txatEskaera({}, [], "hola").systemInstruction.parts[0].text, /Si PREGUNTAN algo, "ekintzak" va vacío/);
 });
 
 // iPhone-ko proba: «¿cuánto le queda?» → IAk kalkulatutako «5 minutos» datu-kontrolak botatzen zuen; orain kodeak ematen du
@@ -606,9 +609,11 @@ test("testuinguruaSortu: el temporizador lleva lo que le queda, calculado por c�
 // iPhone-ko proba: ez zekien Pastorea itzaltzean beti abisua iristen dela (firmwarea, H2)
 test("txatEskaera: el manual incluye los avisos al móvil que manda el ESP32", () => {
   const testua = txatEskaera({}, [], "¿me avisa si se apaga el pastor?").systemInstruction.parts[0].text;
-  assert.match(testua, /AVISOS AL MÓVIL/);
-  assert.match(testua, /Pastorea: un aviso CADA VEZ que se apaga/);
-  assert.match(testua, /La luz de las gallinas no manda avisos/);
+  assert.match(testua, /Avisos al móvil: los manda el ESP32, no tú/);
+  assert.match(testua, /Avisa cada vez que se apaga la valla/);
+  assert.match(testua, /otra vez cada 6 horas/); // ITZALITA_ABISU_TARTEA_MS (konfigurazioa.h)
+  assert.match(testua, /cada vez que se reinicia/);
+  assert.match(testua, /también los cambios hechos a mano y los del horario/);
 });
 
 // ---------------------------------------------------------------------------
@@ -620,7 +625,7 @@ test("valla: apagar el Pastorea sin decir cuánto -> primero el aviso y la pregu
   assert.equal(e.mota, "iraupena_falta");
   assert.equal(e.ekintza, undefined);
   assert.ok(e.testua.indexOf("desenchufa el energizador") < e.testua.indexOf("¿"), "el aviso va antes de la pregunta");
-  assert.match(e.testua, /¿Cuánto tiempo apago Pastorea: 30 min, 1 h, 2 h o hasta que lo enciendas tú\?/);
+  assert.match(e.testua, /¿Cuánto tiempo la apago: 30 min, 1 h, 2 h o hasta que la enciendas tú\?/);
 });
 
 test("valla: con tiempo, o si es la luz, o si es encender -> directo a la confirmación, como antes", () => {
@@ -635,8 +640,8 @@ test("valla: con tiempo, o si es la luz, o si es encender -> directo a la confir
 
 test("valla: pedir apagarla cuando ya está apagada -> «ya está apagado», pero con el aviso del hilo", () => {
   const e = ekintza({ rele_id: "pastor", piztu: false }, piztuta(ikuspegia(), "pastor", false));
-  ezinDa(e, /^Pastorea ya está apagado\. Ojo: la valla puede volver a tener corriente\. No toques el hilo sin desenchufar/);
-  ezinDa(ekintza({ rele_id: "oiloargi", piztu: false }), /ya está apagado\.$/);
+  ezinDa(e, /^La valla ya está apagada\. Puede volver a tener corriente: no toques el hilo sin desenchufar/);
+  ezinDa(ekintza({ rele_id: "oiloargi", piztu: false }), /ya está apagada\.$/);
 });
 
 test("valla: el tiempo se pregunta una sola vez, y no si ya ha dicho «hasta que la encienda yo»", () => {
@@ -684,9 +689,13 @@ test("valla: si hablan de tocarla y la respuesta no manda desenchufar, el códig
 test("valla: el manual manda desenchufar, y ofrece apagar solo después y preguntando el tiempo", () => {
   const testua = txatEskaera({}, [], "voy a arreglar la valla").systemInstruction.parts[0].text;
   assert.match(testua, /SEGURIDAD DE LA VALLA/);
-  assert.match(testua, /desenchufar el energizador de la corriente, a mano/);
-  assert.match(testua, /DESPUÉS del aviso/);
-  assert.match(testua, /30 min, 1 h, 2 h o hasta que lo enciendas tú/);
+  assert.match(testua, /antes hay que desenchufar el energizador, a mano/);
+  assert.match(testua, /Después de ese aviso, pregunta también/);
+  assert.match(testua, /30 min, 1 h, 2 h o hasta que la enciendas tú/);
+  // Ya apagada en la app: no se ofrece apagarla
+  const itzalita = txatEskaera({}, [], "voy a arreglar la valla", { hesiaPiztuta: false }).systemInstruction.parts[0].text;
+  assert.match(itzalita, /no ofrezcas apagarla/);
+  assert.doesNotMatch(itzalita, /pregunta también: «¿La apago/);
 });
 
 test("recuentos: los hace el código por tipo y por momento, y una cuenta correcta ya no es «inventada»", () => {
@@ -717,6 +726,21 @@ test("recuentos: los hace el código por tipo y por momento, y una cuenta correc
   assert.match(txatEskaera(t, [], "hola").systemInstruction.parts[0].text, /cuentas = recuentos/);
 });
 
+test("cortes agrupados por el ESP32 y último cambio de cada relé («¿desde cuándo está apagada?»)", () => {
+  const g = (hh, mota, xehetasuna, kopurua, iraupena_s = 0) => ({ ordua_s: Date.UTC(2026, 11, 21, hh - 1, 0) / 1000, abiaraztea: 1, piztuta_s: 0, mota, xehetasuna, iraupena_s, kopurua });
+  const ger = [{ ...g(0, "eskuz_itzali", 0, 1), ordua_s: Date.UTC(2026, 11, 18, 9, 0) / 1000 }, g(8, "mqtt_etena", -4, 5, 480), g(9, "wifi_etena", 201, 1, 60)];
+  const t = testuinguruaSortu(ikuspegia(), ger, null, ORAIN_MS);
+  assert.deepEqual(t.gertaerak.map((x) => x.que), [
+    "5 cortes de la conexión con el servidor en menos de tres horas, el primero a esta hora (8 min en total)", "corte de wifi (1 min)"]);
+  assert.equal(t.cuentas.find((x) => x.que === "cortes en total (wifi y servidor)").total, 6);
+  // El último cambio se busca en todo el registro, no solo en las últimas 24 h; sin datos, null
+  assert.deepEqual(t.releak[0].ultimo_cambio, { ordua: "2026-12-18 10:00", que: "Pastorea: apagado a mano, desde la app" });
+  assert.equal(t.releak[1].ultimo_cambio, null);
+  assert.match(txatEskaera(t, [], "hola").systemInstruction.parts[0].text, /ultimo_cambio/);
+  // Un corte más en el mismo grupo cambia el registro: el resumen guardado ya no vale
+  assert.notEqual(laburpenGakoa(ger, ORAIN_MS), laburpenGakoa([ger[0], { ...ger[1], kopurua: 6 }, ger[2]], ORAIN_MS));
+});
+
 test("horario nuevo que no coincide con el relé: pregunta escrita por el código, con el aviso de la valla", () => {
   const [pastor, luz] = ikuspegia().egoera.releak;
   const piztu = ordutegiJarraipena({ ...pastor, piztuta: false }, true);
@@ -726,6 +750,120 @@ test("horario nuevo que no coincide con el relé: pregunta escrita por el códig
   assert.match(piztu.galdera, /¿Lo hago\?$/);
   const itzali = ordutegiJarraipena(pastor, false);
   assert.match(itzali.galdera, /debería estar apagado ahora, y está encendido\. Puedo apagarlo ya/);
-  assert.match(itzali.galdera, /pueden salir los animales\. Ojo: la valla puede volver a tener corriente\. No toques el hilo sin desenchufar/);
+  assert.match(itzali.galdera, /pueden salir los animales\. Puede volver a tener corriente: no toques el hilo sin desenchufar/);
   assert.doesNotMatch(ordutegiJarraipena(luz, true).galdera, /valla|animales/);
+});
+
+// ---------------------------------------------------------------------------
+// Nortasuna eta oroimena (2026-12-23)
+// ---------------------------------------------------------------------------
+
+test("datos inventados: la hora dicha con palabras («a las 8») y los números con letra a partir de 21", () => {
+  const txat = (galdera) => [{ systemInstruction: "da una o dos frases", contents: [{ role: "user", parts: [{ text: galdera }] }] }];
+  for (const [galdera, erantzun] of [
+    ["¿estará encendida a las 8?", "Sí, a las 08:00 estará encendida."], ["¿y a las 8 de la tarde?", "A las 20:00, apagada."],
+    ["¿a las ocho y media?", "A las 08:30 sí."], ["¿a la una menos cuarto?", "A las 12:45 sí."], ["avisa a las 12", "A las 00:00 o a las 12:00."],
+    ["apágala treinta y cinco minutos", "Serían 35 minutos."], ["¿han sido 23 cortes?", "Sí, veintitrés."], ["¿han sido 45 cortes?", "Sí, cuarenta y cinco."],
+  ]) assert.deepEqual(datuAsmatuak(erantzun, txat(galdera)), [], `${galdera} -> ${erantzun}`);
+  for (const [galdera, erantzun] of [
+    ["¿estará encendida a las 8?", "A las 09:00."], ["¿a las 8:30?", "A las 08:00."], ["¿cuántos cortes?", "Hubo veintitrés."], ["¿cuántos cortes?", "Hubo treinta y cinco."],
+    ["¿cuántos cortes?", "Hubo dos."], ["zenbat?", "Hogeita hiru aldiz."],
+  ]) assert.notDeepEqual(datuAsmatuak(erantzun, txat(galdera)), [], `${galdera} -> ${erantzun}`);
+});
+
+test("valla: «ya he desenchufado…» no repite el aviso; con duda, pregunta o negación, sí", () => {
+  const r = "Trabaja con cuidado y avísame al terminar.";
+  const esanda = "ya he desenchufado el energizador, voy a arreglar el hilo";
+  assert.equal(hesiAbisuarekin(esanda, r), r);
+  for (const g of ["lo he desenchufado, voy a tocar el hilo", "Ya he desenchufado el energizador y voy a arreglar el hilo", "vale, hemos desenchufado el pastor, vamos a tocar la valla",
+    "el energizador ya está desenchufado, voy a cortar la hierba de la valla"]) assert.equal(hesiAbisuarekin(g, r), r, g);
+  assert.equal(hesiAbisuarekin("vale, gracias", "De nada.", esanda), "De nada.", "tampoco en la frase siguiente");
+  for (const g of ["no he desenchufado el energizador, voy a arreglar el hilo", "¿he desenchufado el energizador? voy a tocar el hilo", "creo que he desenchufado el energizador, voy a tocar el hilo",
+    "he desenchufado el router, voy a tocar la valla", "he desenchufado el energizador, puedo tocar la valla", "voy a tocar la valla, luego lo desenchufo",
+    "he desenchufado el energizador pero lo he vuelto a enchufar, voy a tocar el hilo", "he desenchufado el energizador ayer y hoy voy a tocar el hilo", "mi hermano dice que lo he desenchufado, toco el hilo",
+    "casi he desenchufado el energizador, voy a tocar el hilo", "cuando he desenchufado el energizador se ha encendido, toco el hilo", "he desenchufado el energizador de la otra finca, voy a tocar el hilo",
+    "lo he desenchufado y lo he enchufado, voy a tocar el hilo", "he desenchufado la luz, voy a tocar la valla"]) {
+    assert.ok(hesiAbisuarekin(g, r).startsWith(HESI_ABISUA), g);
+  }
+  // Tras preguntar por la valla: si insiste, el aviso; si cambia de tema, su respuesta
+  assert.equal(hesiAbisuarekin("pero si pone apagada", "Está apagada.", "¿puedo tocar la valla?"), HESI_ABISUA);
+  assert.equal(hesiAbisuarekin("¿y la luz de las gallinas?", "Está encendida.", "¿puedo tocar la valla?"), "Está encendida.");
+});
+
+test("saludo: dice el estado de verdad, lo grave primero y sin frases fijas de humor", () => {
+  const hutsik = { oharrak: [], energizadorea: null, itzaltzeak: [] };
+  assert.equal(hasierakoMezua(ikuspegia(), hutsik, ORAIN_MS),
+    "Buenos días. La valla está encendida, sin temporizador. La luz de las gallinas está apagada, como toca por su horario.");
+  assert.equal(hasierakoMezua(piztuta(ikuspegia(), "pastor", false), hutsik, ORAIN_MS), "Buenos días. La valla está apagada y no va a volver sola. ¿La enciendo?");
+  // Apagada porque lo manda su horario: ni alarma ni «está encendida»
+  const gauez = piztuta(ikuspegia(), "pastor", false, { ordutegia: ordutegiaFranjak([{ piztu: "22:00", itzali: "06:00", egunak: "1111111" }]) });
+  assert.match(hasierakoMezua(gauez, hutsik, ORAIN_MS), /La valla está apagada, como toca por su horario\./);
+  // Energizador desenchufado: va primero y no ofrece encender
+  const e = hasierakoMezua(piztuta(ikuspegia(), "pastor", false), { ...hutsik, energizadorea: { noiz_ms: ORAIN_MS - 86400000 } }, ORAIN_MS);
+  assert.match(e, /^Buenos días\. Me dijiste el domingo, 20 de diciembre, a las 13:00 que habías desenchufado el energizador/);
+  assert.doesNotMatch(e, /¿La enciendo\?/);
+  assert.match(hasierakoMezua({ ...ikuspegia(), linean: false }, hutsik, ORAIN_MS), /no responde/);
+  const zaharra = hasierakoMezua({ ...ikuspegia(), freskoa: false }, hutsik, ORAIN_MS); // datos viejos: no se dan por actuales (Codex)
+  assert.match(zaharra, /son viejos: no sé cómo está la valla/);
+  assert.doesNotMatch(zaharra, /está encendida/);
+});
+
+test("«¿quién eres?» lo contesta el código; lo demás, no", () => {
+  for (const g of ["¿quién eres?", "Quien eres", "hola, ¿qué puedes hacer?", "¿y tú quién eres?", "¿qué sabes hacer?", "¿Cómo te llamas?", "¿quién eres tú?", "¿quién eres, JARVIS?"]) assert.ok(norNaiz(g), g);
+  for (const g of ["¿quién apagó la valla?", "¿qué puedes hacer si se corta el wifi?", "enciende la luz", ""]) assert.equal(norNaiz(g), null, g);
+  assert.doesNotMatch(norNaiz("¿quién eres?"), /vigil/);
+});
+
+test("recuerdos: energizador, recados y costumbres se ven y se borran de uno en uno", () => {
+  const o = { oharrak: [], energizadorea: null, itzaltzeak: [3600] };
+  energizadoreaEntzun("he desenchufado el router", o, ORAIN_MS);
+  assert.equal(o.energizadorea, null, "otro aparato no cuenta");
+  // [frase, estaba desenchufado antes, queda desenchufado] (Codex)
+  for (const [g, lehen, gero] of [
+    ["he enchufado el ventilador", true, true], ["ya he enchufado el energizador", true, false], ["lo he vuelto a enchufar", true, false], ["ya lo he enchufado, gracias", true, false],
+    ["ya está enchufado", true, false], ["no está enchufado el energizador", true, true], ["el energizador no está desenchufado", false, false], ["el router está enchufado", true, true], ["¿está enchufado el energizador?", true, true], ["no he enchufado el energizador", true, true],
+    ["he desenchufado el energizador y no lo he vuelto a enchufar", false, true], ["he desenchufado el energizador pero lo he vuelto a enchufar", false, false],
+    ["el energizador está desenchufado", false, true], ["el router está desenchufado", false, false], ["no he desenchufado el energizador", false, false], ["lo he desenchufado, voy al hilo", false, true],
+  ]) {
+    const m = { oharrak: [], itzaltzeak: [], energizadorea: lehen ? { noiz_ms: 1 } : null };
+    energizadoreaEntzun(g, m, ORAIN_MS);
+    assert.equal(m.energizadorea !== null, gero, g);
+  }
+  assert.equal(oharraEgiaztatu({ testua: "revisar", eguna: "2027-02-31", ordua: "" }, ORAIN_MS), null, "ese día no existe");
+  assert.ok(oharraEgiaztatu({ testua: "revisar", eguna: "2027-02-28", ordua: "" }, ORAIN_MS));
+  energizadoreaEntzun("ya he desenchufado el energizador", o, ORAIN_MS);
+  const n = oharraEgiaztatu({ testua: "viene el veterinario", eguna: "2026-12-22", ordua: "10:00" }, ORAIN_MS);
+  o.oharrak.push(n);
+  assert.match(oharErantzuna(n, ORAIN_MS), /mañana a las 10:00, viene el veterinario/);
+  const z = oroimenZerrenda(o, ORAIN_MS);
+  assert.deepEqual(z.map((x) => x.botoia), ["Ya está enchufado", "Borrar", "Olvidar"]);
+  assert.equal(z[0].testua, `El energizador está desenchufado: me lo dijiste ${noizEs(ORAIN_MS, ORAIN_MS)}.`);
+  z[1].ahaztu();
+  assert.equal(o.oharrak.length, 0);
+  assert.ok(o.energizadorea, "borrar uno no toca los demás");
+  z[0].ahaztu(); z[2].ahaztu();
+  assert.deepEqual(oroimenZerrenda(o, ORAIN_MS), []);
+});
+
+test("el chat se recupera al volver a abrir; roto, viejo o sin permiso, empieza de cero", () => {
+  const kutxa = new Map();
+  const lehengoa = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (g) => kutxa.get(g) ?? null, setItem: (g, v) => kutxa.set(g, v) } });
+  try {
+    const t = { mezuak: [{ mota: "user", testua: "hola" }], historia: [{ rola: "user", testua: "hola" }], agurra: "Buenos días." };
+    // Recuerdos rotos: se tira solo lo roto, y el saludo sale igual
+    kutxa.set("txabola.oroimena", JSON.stringify({ oharrak: [null, { testua: 1, eguna: 5 }, { testua: "a", eguna: "2026-13-45" }, { testua: "bueno", eguna: "2026-12-22", ordua: null }], itzaltzeak: ["x", 3600], energizadorea: { noiz_ms: 1e300 } }));
+    const o = oroimenaKargatu();
+    assert.deepEqual(o, { oharrak: [{ testua: "bueno", eguna: "2026-12-22", ordua: null }], itzaltzeak: [3600], energizadorea: null });
+    assert.match(hasierakoMezua(ikuspegia(), o, ORAIN_MS), /mañana, bueno/);
+    txataGorde(t, ORAIN_MS);
+    assert.deepEqual(txataKargatu(ORAIN_MS + 60000), { noiz_ms: ORAIN_MS, ...t });
+    assert.deepEqual(txataKargatu(ORAIN_MS + 13 * 3600 * 1000).mezuak, []);
+    for (const txarra of ["{", "null", '{"noiz_ms":1}', JSON.stringify({ noiz_ms: ORAIN_MS, mezuak: [{ mota: "x", testua: 1 }], historia: [] })]) {
+      kutxa.set("txabola.txata", txarra);
+      assert.deepEqual(txataKargatu(ORAIN_MS), { noiz_ms: null, mezuak: [], historia: [], agurra: null }, txarra);
+    }
+  } finally {
+    if (lehengoa) Object.defineProperty(globalThis, "localStorage", lehengoa); else delete globalThis.localStorage;
+  }
 });

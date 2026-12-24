@@ -2,7 +2,8 @@
 // Fitxategi guztiak bertsio bakoitzeko cache batean gordetzen dira, denak batera: horrela ez da inoiz bertsio
 // zaharreko modulu bat berriarekin nahasten. KONTUZ: docs/-n zerbait aldatu eta argitaratzen den bakoitzean,
 // BERTSIOA igo; bestela mugikorrek bertsio zaharra erabiltzen jarraituko dute (README).
-const BERTSIOA = "txabola-10";   // hesiaren abisua eta denbora galdetzea, zenbaketak, ordutegi berria orain betetzea
+const BERTSIOA = "txabola-11";   // JARVISen nortasun berria eta oroimena, etenak taldeka, eskuzko eta ordutegiko aldaketak erregistroan;
+                                 // txartelak kolorez, hesia itzaltzeko galdera, goiburua gailuaren arabera, estimazioa, JARVIS beheko botoian
 
 const FITXATEGIAK = [
   "./",
@@ -13,6 +14,7 @@ const FITXATEGIAK = [
   "logika.mjs",
   "sarea.mjs",
   "jarvis.mjs",
+  "nortasuna.mjs",
   "laburpena.mjs",
   "gemini.mjs",
   "ahotsa.mjs",

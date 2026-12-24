@@ -101,6 +101,7 @@ static uint32_t azken_egoera_ms = 0;
 static bool mqtt_zegoen = false;
 static bool ordua_zegoen = false;              // abiarazte honetan ordua baliozkoa izan den (ikus ORDUA_LORTUA)
 static bool watchdog_aktibo = false;
+static int32_t mqtt_eten_arrazoia = 0;         // PubSubClient::state() konexioa galdu den unean (konektatzean 0 bihurtzen da)
 static uint32_t latidoa_azken_ms = 0;          // latidoa_bidali() azken deiaren unea (huts egin badu ere)
 static bool latidoa_behin_bidalia = false;     // abiarazte honetan latido-deirik egin den
 
@@ -108,6 +109,7 @@ static bool latidoa_behin_bidalia = false;     // abiarazte honetan latido-deiri
 // bestela serie-mezua milaka aldiz idatziko litzateke.
 static uint32_t rele_saiakera_ms[RELE_KOPURUA];
 static bool rele_saiakera_egina[RELE_KOPURUA];
+static uint32_t itzalita_abisu_ms[RELE_KOPURUA];   // «itzalita» azkenekoz noiz abisatu den; 0 = abiaraztea (hark ere esaten du)
 
 // Abisuen ilara, RTC memorian (AbisuIlaraRtc). 0. posizioa = hurrengoa bidaltzeko. setup()-ek baliozkotzen du.
 static RTC_NOINIT_ATTR AbisuIlaraRtc abisu_ilara_rtc;
@@ -168,6 +170,7 @@ static void abisua_gehitu(const char* formatua, ...) {
 // eta «<izena> berriz piztuta: …» (tenporizadorearen amaiera). Berri batek zaharrak kentzen ditu: sarerik gabe pilatuz gero,
 // mugikorrak ezin du azkena ez den egoera bat jaso azkena balitz bezala.
 #define ITZALITA_AMAIERA " itzalita"
+#define ORAINDIK_ITZALITA " oraindik" ITZALITA_AMAIERA   // amaiera bera: piztean edo errepikatzean zaharra ilaratik kentzen da
 #define BERRIZ_PIZTUTA_AMAIERA " berriz piztuta: tenporizadorea amaitu da"
 
 // Errele baten «<izena> …<amaiera>» abisu guztiak kentzen ditu ilaratik (bidali gabeak). Lehena bazen, bere saiakerak ere bai.
@@ -219,6 +222,7 @@ static void gertaera_gehitu(GertaeraMota mota, int16_t xehetasuna, uint32_t irau
     g.abiaraztea = abiarazteak.zenbakia;
     g.piztuta_s = piztuta_s();
     g.mota = mota;
+    g.kopurua = 1;
     g.xehetasuna = xehetasuna;
     g.iraupena_s = iraupena_s;
     erregistroa_gehitu(&erregistroa, g);
@@ -509,13 +513,18 @@ static void aginduak_prozesatu(int64_t orain_s) {
             Serial.printf("[ino] tenporizadorea hasi da: %s %s %lu s\n", RELEAK[ag.rele_indizea].id,
                           ag.piztu ? "piztuta" : "itzalita", static_cast<unsigned long>(ag.iraupena_s));
         } else if (ag.mota == AginduMota::EGOERA) {
+            // Tenporizadorea bertan behera uzteak ere aldaketa da («1 h itzalita» → «itzalita»); bestela, agindu errepikatuek ez dute erregistroa betetzen.
+            if (g.tenporizadorea.aktiboa || g.piztuta != ag.piztu) {
+                gertaera_gehitu(ag.piztu ? GertaeraMota::ESKUZ_PIZTU : GertaeraMota::ESKUZ_ITZALI, ag.rele_indizea, 0);
+            }
             tenporizadorea_utzi(&g.tenporizadorea);   // eskuzko agindu batek tenporizadorea bertan behera uzten du
             g.piztuta = ag.piztu;   // egoera bakarrik; ordutegiak ez du ezer aldatzen
+            // Agindu bat «orain» apuntatzen da, ordutegiaren hurrengo aldaketa arte agintzeko (PLAN.md: «azken aldaketak agintzen du»).
+            g.azken_aldaketa_s = aldaketa_instantea(orain_s);
         } else {
-            g.ordutegia = ag.ordutegia;   // egoera ez da aldatzen: ordutegia hurrengo aldaketan jarduten da
+            // Ordutegi berria hurrengo aldaketan hasten da agintzen. Ordua beti dago hemen (bestela ORDURIK_EZ).
+            ordutegi_berria_ezarri(&g.tenporizadorea, &g.ordutegia, &g.piztuta, &g.azken_aldaketa_s, ag.ordutegia, orain_s, KOKAPENA);
         }
-        // Agindu bat «orain» apuntatzen da, ordutegiaren hurrengo aldaketa arte agintzeko (PLAN.md: «azken aldaketak agintzen du»).
-        g.azken_aldaketa_s = aldaketa_instantea(orain_s);
         rele_gorde(ag.rele_indizea);
         egoera_aldatuta = true;
         Serial.printf("[ino] agindua onartu da: %s %s\n", RELEAK[ag.rele_indizea].id,
@@ -587,7 +596,11 @@ static void ordutegiak_ebaluatu(int64_t orain_s) {
 
         const Ekintza ekintza = ordutegia_ebaluatu(g.ordutegia, orain_s, g.azken_aldaketa_s, KOKAPENA);
         if (ekintza != Ekintza::EZER_EZ) {
-            g.piztuta = (ekintza == Ekintza::PIZTU);
+            const bool piztu = (ekintza == Ekintza::PIZTU);
+            if (g.piztuta != piztu) {
+                gertaera_gehitu(piztu ? GertaeraMota::ORDUTEGIAK_PIZTU : GertaeraMota::ORDUTEGIAK_ITZALI, i, 0);
+            }
+            g.piztuta = piztu;
             g.azken_aldaketa_s = orain_s;
             rele_gorde(i);
             egoera_aldatuta = true;
@@ -620,11 +633,25 @@ static void pinak_berdindu() {
                 if (!gordea[i].piztuta) {
                     rele_abisuak_kendu(RELEAK[i].izena, BERRIZ_PIZTUTA_AMAIERA);
                     abisua_gehitu_lehentasunez("%s" ITZALITA_AMAIERA, RELEAK[i].izena);
+                    itzalita_abisu_ms[i] = orain_ms;
                 }
             }
             Serial.printf("[ino] %s errelea %s (pina %u)\n", RELEAK[i].id, gordea[i].piztuta ? "PIZTUTA" : "ITZALITA",
                           static_cast<unsigned>(RELEAK[i].pina));
         }
+    }
+}
+
+// Hesia itzalita ahaztu bada, ITZALITA_ABISU_TARTEA_MS-ro berriz abisatu, piztu arte. Ordurik gabe ere bai (ordutegirik gabe bezala).
+static void itzalita_gogorarazi(int64_t orain_s) {
+    for (uint8_t i = 0; i < RELE_KOPURUA; i++) {
+        const uint32_t orain_ms = millis();
+        if (!RELEAK[i].abisatu_berriz_piztean || rele_piztuta(i) || gordea[i].piztuta || gordea[i].tenporizadorea.aktiboa) { continue; }
+        if ((orain_ms - itzalita_abisu_ms[i]) < ITZALITA_ABISU_TARTEA_MS) { continue; }
+        itzalita_abisu_ms[i] = orain_ms;   // ordutegiak itzalita nahi badu ere: eguzkia ez da bukle bakoitzean (5 ms) kalkulatu behar
+        if (!itzalita_ahaztuta(gordea[i].tenporizadorea, gordea[i].ordutegia, orain_s, KOKAPENA)) { continue; }
+        rele_abisuak_kendu(RELEAK[i].izena, ITZALITA_AMAIERA);
+        abisua_gehitu_lehentasunez("%s" ORAINDIK_ITZALITA, RELEAK[i].izena);
     }
 }
 
@@ -740,6 +767,10 @@ static void sarea_kudeatu(int64_t orain_s) {
 
     const uint8_t segidakoak_aurretik = konexioa.segidako_berrabiarazteak;
     const KonexioErabakia e = konexioa_eguneratu(&konexioa, millis(), wifi_konektatuta(), orain_s != -1, mqtt_konektatuta());
+    if (e.mqtt_etena_hasi_da) {
+        mqtt_eten_arrazoia = azken_mqtt_egoera();   // -4: zerbitzariak ez du erantzun; -3: konexioa itxi da
+        mqtt_zegoen = false;   // bukle honetan bertan birkonektatuta ere, bidali gabe geratu dena berriz argitaratzeko
+    }
     if (segidakoak_aurretik > 0 && konexioa.segidako_berrabiarazteak == 0) {
         // MQTT konektatu da: kontagailua NVS-n ere zerora
         abiarazteak.segidako_berrabiarazteak = 0;
@@ -748,7 +779,7 @@ static void sarea_kudeatu(int64_t orain_s) {
 
     if (e.etenaldia_s > 0) {
         const bool wifi_etena = e.amaitutako_etena == GertaeraMota::WIFI_ETENA;
-        const int32_t xehetasuna = wifi_etena ? azken_wifi_eten_arrazoia() : azken_mqtt_egoera();
+        const int32_t xehetasuna = wifi_etena ? azken_wifi_eten_arrazoia() : mqtt_eten_arrazoia;
         gertaera_gehitu(e.amaitutako_etena, static_cast<int16_t>(xehetasuna), e.etenaldia_s);
         egoera_aldatuta = true;   // eten_laburrak ere aldatu daiteke
         if (e.etenaldia_s >= KONEXIO_ITZULERA_ABISU_S) {
@@ -762,6 +793,9 @@ static void sarea_kudeatu(int64_t orain_s) {
 
     if (e.saiatu) {
         konektatzen_saiatu();
+        // Tartea saiakeraren amaieratik: 20 s baino gehiago blokeatzen badu, bestela saiakerak bata bestearen atzetik joango lirateke
+        // eta abisuek eta latidoak ez lukete inoiz txandarik izango.
+        konexioa.azken_saiakera_ms = millis();
         watchdog_elikatu();
         eragiketa_motela_egina = true;
     }
@@ -817,6 +851,7 @@ void loop() {
     aginduak_prozesatu(orain_s);
     ordutegiak_ebaluatu(orain_s);
     pinak_berdindu();
+    itzalita_gogorarazi(orain_s);
     sarea_kudeatu(orain_s);
 
     watchdog_elikatu();   // abisuak_bidali() barne (ntfy), bueltako azken urrats motela

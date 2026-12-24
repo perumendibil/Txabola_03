@@ -67,11 +67,19 @@ test("JSON hautsia eta bertsioa: 1 → errorea", () => {
 test("erregistroa: ereduko fitxategia, ordua_s null eta mota ezezaguna", () => {
   const e = erregistroaIrakurri(datua("erregistroa.json"));
   assert.equal(e.ok, true);
-  assert.equal(e.datuak.gertaerak.length, 12);
+  assert.equal(e.datuak.gertaerak.length, 14);
+  assert.equal(e.datuak.gertaerak[4].kopurua, 2);
   assert.equal(e.datuak.gertaerak[6].ordua_s, null);
   const d = JSON.parse(datua("erregistroa.json"));
   d.gertaerak[0].mota = "mota_berria";
   assert.equal(erregistroaIrakurri(JSON.stringify(d)).ok, true);
+  delete d.gertaerak[0].kopurua; // firmware zaharrak ez du bidaltzen (eta atxikitako mezu zahar bat gera daiteke)
+  assert.equal(erregistroaIrakurri(JSON.stringify(d)).ok, true);
+  for (const k of [0, -1, 1.5, "2", null]) {
+    d.gertaerak[0].kopurua = k;
+    assert.equal(erregistroaIrakurri(JSON.stringify(d)).ok, false, `kopurua ${k}`);
+  }
+  d.gertaerak[0].kopurua = 1;
   d.gertaerak[0].xehetasuna = 1.5;
   assert.equal(erregistroaIrakurri(JSON.stringify(d)).ok, false);
 });

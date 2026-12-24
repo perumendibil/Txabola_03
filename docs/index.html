@@ -54,6 +54,8 @@
     <button id="irten" class="botoia botoia--isila" type="button">Irten</button>
   </header>
 
+  <p id="goiko-oharra" class="oharra goiko-oharra" hidden></p>
+
   <div class="sareta">
     <section class="gailua" aria-labelledby="gailua-izenburua">
       <h2 id="gailua-izenburua" class="atala__izenburua">Txabolako gailua</h2>
@@ -61,7 +63,7 @@
         <div class="datua"><dt>Egoera</dt><dd id="gailua-egoera">—</dd></div>
         <div class="datua"><dt>Gailuaren ordua</dt><dd id="gailua-ordua">—</dd></div>
         <div class="datua"><dt>Ordua zuzendua</dt><dd id="gailua-ntp">—</dd></div>
-        <div class="datua"><dt>Piztuta</dt><dd id="gailua-piztuta">—</dd></div>
+        <div class="datua"><dt>Gailua martxan</dt><dd id="gailua-piztuta">—</dd></div>
       </dl>
       <p id="gailua-azkena" class="gailua__azkena"></p>
       <p id="gailua-oharra" class="oharra" hidden></p>
@@ -82,16 +84,11 @@
         <p id="jarvis-iturria" class="jarvis__iturria"></p>
       </div>
 
-      <div class="jarvis__txata">
-        <ol id="jarvis-mezuak" class="jarvis__mezuak" aria-live="polite" aria-label="Chat con JARVIS"></ol>
-        <form id="jarvis-formularioa" class="jarvis__formularioa" novalidate>
-          <label class="ezkutua" for="jarvis-galdera">Pregunta a JARVIS</label>
-          <input id="jarvis-galdera" type="text" autocomplete="off" enterkeyhint="send" placeholder="Pregunta algo sobre la cuadra">
-          <button id="jarvis-mikrofonoa" class="botoia botoia--isila jarvis__mikrofonoa" type="button" aria-pressed="false" hidden>Hablar</button>
-          <button id="jarvis-bidali" class="botoia" type="submit">Enviar</button>
-        </form>
-        <p class="jarvis__ohartarazpena">JARVIS no hace nada sin que toques «Sí». Ni él ni la app saben si la valla tiene corriente: antes de tocarla, desenchufa el energizador a mano.</p>
-      </div>
+      <details class="jarvis__gakoa">
+        <summary>Lo que recuerda JARVIS</summary>
+        <ul id="jarvis-oroimen-zerrenda" class="jarvis__oroimena"></ul>
+        <p class="jarvis__ohartarazpena">Se guarda solo en este móvil. Cuando preguntas algo, los recados van a Gemini junto con la pregunta.</p>
+      </details>
 
       <details id="jarvis-gakoa" class="jarvis__gakoa">
         <summary>Clave de Gemini</summary>
@@ -115,7 +112,44 @@
   </div>
 
   <footer class="oina"><p>Erreleen egoera gailuak baieztatzen duenean bakarrik agertzen da. Ordutegiak gailuaren orduaz betetzen dira, internetik gabe ere.</p><p id="bertsioa"></p></footer>
+
+  <div id="mikrofono-barra" class="mikrofono-barra">
+    <button id="hitz-egin" class="mikrofono-barra__botoia" type="button" aria-haspopup="dialog"><svg class="mikrofonoa" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>JARVISekin hitz egin</button>
+  </div>
+
+  <!-- Txata orriaren gainean, baina ez modala: erreleen txartelak bistan eta erabilgarri geratzen dira mahaigainean -->
+  <dialog id="jarvis-txata" class="txata" lang="es" aria-labelledby="jarvis-txata-izenburua">
+    <div class="txata__goia">
+      <h2 id="jarvis-txata-izenburua">JARVIS</h2>
+      <button id="jarvis-txata-itxi" class="botoia botoia--isila" type="button">Cerrar</button>
+    </div>
+    <ol id="jarvis-mezuak" class="jarvis__mezuak" aria-live="polite" aria-label="Chat con JARVIS"></ol>
+    <form id="jarvis-formularioa" class="jarvis__formularioa" novalidate>
+      <button id="jarvis-mikrofonoa" class="jarvis__mikrofonoa" type="button" aria-pressed="false" hidden><svg class="mikrofonoa" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span>Hablar</span></button>
+      <label class="ezkutua" for="jarvis-galdera">Pregunta a JARVIS</label>
+      <input id="jarvis-galdera" type="text" autocomplete="off" enterkeyhint="send" placeholder="O escríbelo aquí">
+      <button id="jarvis-bidali" class="botoia" type="submit">Enviar</button>
+    </form>
+    <p class="jarvis__ohartarazpena">JARVIS no hace nada sin que toques «Sí». Ni él ni la app saben si la valla tiene corriente: antes de tocarla, desenchufa el energizador a mano.</p>
+  </dialog>
 </div>
+
+<!-- Hesia itzali aurretik (abisatu_berriz_piztean duten erreleak): zenbat denbora, eta energizadorea eskuz kentzeko abisua -->
+<dialog id="itzali-galdera" class="itzali-galdera" aria-labelledby="itzali-izenburua">
+  <h2 id="itzali-izenburua"></h2>
+  <p class="itzali-galdera__oharra">Hesia ukitu behar baduzu, kendu lehenengo energizadorea entxufetik, eskuz. App-etik itzaltzea ez da nahikoa.</p>
+  <div class="itzali-galdera__aukerak" role="radiogroup" aria-label="Zenbat denbora">
+    <label class="aukera-txipa"><input type="radio" name="itzali-iraupena" value="1800"><span>30 min</span></label>
+    <label class="aukera-txipa"><input type="radio" name="itzali-iraupena" value="3600" checked><span>1 h</span></label>
+    <label class="aukera-txipa"><input type="radio" name="itzali-iraupena" value="7200"><span>2 h</span></label>
+    <label class="aukera-txipa"><input type="radio" name="itzali-iraupena" value="0"><span id="itzali-mugagabe"></span></label>
+  </div>
+  <p id="itzali-abisua" class="itzali-galdera__abisua" aria-live="polite"></p>
+  <div class="itzali-galdera__botoiak">
+    <button id="itzali-utzi" type="button" class="botoia botoia--isila">Utzi</button>
+    <button id="itzali-bai" type="button" class="botoia botoia--gorria"></button>
+  </div>
+</dialog>
 
 <dialog id="jarvis-elkarrizketa" class="jarvis__elkarrizketa" aria-labelledby="jarvis-elkarrizketa-izenburua">
   <h2 id="jarvis-elkarrizketa-izenburua">¿Lo hago?</h2>
@@ -129,17 +163,21 @@
 <template id="rele-txantiloia">
   <article class="rele">
     <div class="rele__goia">
-      <div>
+      <div class="rele__lerroa">
         <h2 class="rele__izena"></h2>
-        <p class="rele__egoera" aria-live="polite"></p>
-        <p class="rele__mezua" aria-live="polite"></p>
-        <p class="rele__tenporizadorea" aria-live="polite"></p>
+        <label class="etengailua">
+          <input type="checkbox" role="switch" class="rele__etengailua">
+          <span class="etengailua__pista" aria-hidden="true"></span>
+        </label>
       </div>
-      <label class="etengailua">
-        <input type="checkbox" role="switch" class="rele__etengailua">
-        <span class="etengailua__pista" aria-hidden="true"></span>
-      </label>
+      <p class="rele__egoera" aria-live="polite"></p>
+      <p class="rele__mezua" aria-live="polite"></p>
+      <p class="rele__tenporizadorea" aria-live="polite"></p>
     </div>
+
+    <div class="rele__gorputza">
+    <p class="rele__kontuz" hidden>Ez ukitu haria energizadorea eskuz entxufetik kendu gabe.</p>
+    <p class="rele__estimazioa oharra" aria-live="polite" hidden></p>
 
     <div class="rele__ordutegi-galdera oharra" hidden>
       <p class="rele__ordutegi-testua" aria-live="polite"></p>
@@ -216,6 +254,7 @@
        </fieldset>
       </form>
     </details>
+    </div>
   </article>
 </template>
 

@@ -85,10 +85,15 @@ constexpr uint32_t RELE_TARTE_MIN_MS = 2000;
 // Agindu zahar bat ez da exekutatzen birkonektatzean (mugikorraren ordua vs ESP32-rena).
 constexpr int64_t AGINDU_ZAHARTZE_MAX_S = 120;
 constexpr uint32_t EGOERA_TARTEA_MS = 60000;          // egoera argitaratzen da aldatzean eta tarte honetan
-constexpr uint32_t KONEXIO_SAIAKERA_TARTE_MS = 60000;
+// 60 s ziren: eten bakoitzak ~1 min irauten zuen lehen saiakerak huts egiten bazuen (2026-12-22ko erregistroa). 20 s-rekin gehienak
+// ETEN_LABUR_MAX_S baino laburragoak izatea espero da (hipotesia). 15 s baino gutxiago ez: saiakera batek horrenbeste blokea dezake.
+constexpr uint32_t KONEXIO_SAIAKERA_TARTE_MS = 20000;
 // TLS-ak ordua behar badu ere, NTP hautsi batek ez du MQTT gabe uzten: denbora honen ondoren saiatzen da hala ere.
 constexpr uint32_t NTP_ITXARON_MAX_MS = 30000;
 constexpr uint32_t ETEN_LABUR_MAX_S = 30;             // eten laburragoak eten_laburrak-en bakarrik zenbatzen dira
+// Mota eta arrazoi bereko etenak gertaera bakarrean biltzen dira, lehenengotik denbora honetan: 2026-12-22an 29 etenek 4 ordutan
+// erregistro osoa (30) bete zuten eta aurreko guztia ezabatu.
+constexpr uint32_t ETEN_TALDE_S = 3UL * 60 * 60;
 // MQTT gabe 30 min → berrabiarazi; gero 60, 120 eta 240 gehienez (bideratzailea orduak itzalita badago).
 constexpr uint32_t BERRABIARAZTE_OINARRIA_MS = 30UL * 60 * 1000;
 constexpr uint32_t BERRABIARAZTE_MAX_MS = 4UL * 60 * 60 * 1000;
@@ -100,6 +105,8 @@ constexpr uint32_t NTFY_MAX_MS = 10000;
 constexpr uint8_t ABISU_SAIAKERAK = 3;                // gero baztertu eta serietik esaten da
 constexpr uint32_t ABISU_SAIAKERA_TARTE_MS = 60000;
 constexpr uint8_t ABISU_MAX_EGUNEKO = 20;
+// Hesia itzalita ahaztuta geratu bada («itzalita_ahaztuta»), abisua tarte honetan behin errepikatzen da, piztu arte.
+constexpr uint32_t ITZALITA_ABISU_TARTEA_MS = 6UL * 60 * 60 * 1000;
 // «Seinalerik ez» abisua (healthchecks.io): ESP32-k tarte honetan behin deitzen du URL-ra. Zerbitzuan: period = 5 min,
 // grace = 25 min → ESP32-k 30 min ematen baditu deirik gabe, abisua jasotzen da (beste abisuek ezin dute abisatu hori).
 constexpr uint32_t LATIDO_TARTEA_MS = 300000;

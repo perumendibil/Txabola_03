@@ -167,6 +167,92 @@ export function ordutegiakAldatuBehar(rele, orain_ms) {
   return nahi === rele.piztuta ? null : nahi;
 }
 
+// ---------------------------------------------------------------------------
+// Gailuaren berririk gabe: azken egoera ezagunetik abiatuta, orain nola egon beharko litzatekeen
+// ---------------------------------------------------------------------------
+
+const HORMA_ZATIAK = new Intl.DateTimeFormat("en-GB", {
+  year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23", timeZone: TXABOLA_ZONA,
+});
+// Txabolako hormako erlojua, minutu jarraituetan (gauerdia = 1440ren multiploa).
+// shortcut: urriko ordu errepikatuan (urtean behin) ordubete okertu daiteke; firmwareak UTC-n konparatzen du.
+function hormaMinutua(ms) {
+  const z = Object.fromEntries(HORMA_ZATIAK.formatToParts(ms).map((p) => [p.type, Number(p.value)]));
+  return Date.UTC(z.year, z.month - 1, z.day, z.hour, z.minute) / 60000;
+}
+
+const ordutegiaAgintzen = (o) => o.gaituta && (o.mota === "argia" || o.tarteak.length > 0);
+
+/**
+ * Gailuak azken egoera (ordua_s-n bidalia) eman zuenetik bere kabuz egin behar zuena: tenporizadorea amaitu eta ordutegiaren
+ * mugak bete, firmwareak bezala («azken aldaketak agintzen du»). → true (piztuta) | false (itzalita) | null (ezin da kalkulatu).
+ * Ez daki argindarra joan den edo beste mugikor batek agindurik bidali duen: ESTIMAZIO bat da, ez du inoiz etengailurik irekitzen.
+ */
+export function egoeraEstimatua(rele, ordua_s, orain_ms) {
+  if (ordua_s === null) return null;
+  const tenp = rele.tenporizadorea;
+  if (tenp && orain_ms < tenp.amaiera_s * 1000) return tenp.piztuta;
+  const hasierakoa = tenp ? tenp.ondoren : rele.piztuta;
+  const o = rele.ordutegia;
+  if (!ordutegiaAgintzen(o)) return hasierakoa;
+  // Argi orduetan eguzkiaren orduak gailuak bakarrik daki: haren azken leihoa erabiltzen da egunero.
+  // shortcut: egunean 1-2 minutu aldatzen da; aste batzuk lineaz kanpo egonda, mugetatik hurbil okertu daiteke.
+  if (o.mota === "argia" && rele.gaur.length === 0) return hasierakoa ? null : false; // leihorik ez: noiz itzaltzen den ez dakigu
+  const tarteak = o.mota === "argia" ? rele.gaur : o.tarteak;
+
+  const noiztik = hormaMinutua((tenp ? tenp.amaiera_s : ordua_s) * 1000);
+  const orain = hormaMinutua(orain_ms);
+  let azkena = { minutua: noiztik, piztuta: hasierakoa };
+  const kontuanHartu = (minutua, piztuta) => {
+    if (minutua > azkena.minutua && minutua <= orain) azkena = { minutua, piztuta };
+  };
+  const gaur = Math.floor(orain / EGUN_MINUTUAK);
+  for (let eguna = gaur - 8; eguna <= gaur; eguna++) { // astean behingo tarte baten itzaltzea barne
+    for (const t of tarteak) {
+      if (!egunHorretan(t.egunak, (eguna + 3) % 7)) continue; // 1970-01-01 osteguna zen (3)
+      const piztu = minutuak(t.piztu), itzali = minutuak(t.itzali);
+      kontuanHartu(eguna * EGUN_MINUTUAK + piztu, true);
+      kontuanHartu((itzali > piztu ? eguna : eguna + 1) * EGUN_MINUTUAK + itzali, false);
+    }
+  }
+  return azkena.piztuta;
+}
+
+const EGUN_LABURRA = new Intl.DateTimeFormat("eu", { month: "short", day: "numeric", timeZone: TXABOLA_ZONA });
+const noizTestua = (ms, orain_ms) =>
+  (EGUN_LABURRA.format(ms) === EGUN_LABURRA.format(orain_ms) ? "" : `${EGUN_LABURRA.format(ms)}, `) + ORDU_LABURRA.format(ms);
+
+/** Txartelerako alerta, edo "" kalkulatu ezin bada. gailuaKanpo: brokerrak dio gailua erori dela (argindarra izan daiteke). */
+export function estimazioTestua(rele, ordua_s, orain_ms, gailuaKanpo) {
+  const piztuta = egoeraEstimatua(rele, ordua_s, orain_ms);
+  if (piztuta === null) return "";
+  const oinarriak = [ordutegiaAgintzen(rele.ordutegia) && "ordutegia", rele.tenporizadorea && "tenporizadorea"].filter(Boolean).join(", ");
+  const zatiak = [
+    `Ezin da ziurtatu, baina ${oinarriak ? `${oinarriak} eta ` : ""}azken egoera kontuan hartuta ${piztuta ? "PIZTUTA" : "ITZALITA"} egon beharko litzateke.`,
+    `Azken aldiz ${rele.piztuta ? "piztuta" : "itzalita"} ikusi da (${noizTestua(ordua_s * 1000, orain_ms)}).`,
+  ];
+  // Erreleek argindarrik gabe zirkuitua irekitzen dute: orduan itzalita daude, ordutegiak edozer esanda ere
+  if (piztuta && gailuaKanpo) zatiak.push("Txabolan argindarrik ez badago, itzalita egongo da.");
+  return zatiak.join(" ");
+}
+
+const ALDAKETA_MOTAK = { eskuz_piztu: true, ordutegiak_piztu: true, eskuz_itzali: false, ordutegiak_itzali: false };
+
+/**
+ * Egoera handiaren azpiko esaldia, tenporizadorerik gabe: noiztik dagoen horrela eta bere kabuz aldatuko den.
+ * Noiztik: errele horren AZKEN gertaera aldaketa bat bada eta egoerarekin bat badator bakarrik; bestela ez da ordurik asmatzen.
+ */
+export function egoeraXehetasuna(rele, releak, gertaerak, orain_ms) {
+  if (rele.tenporizadorea) return "";
+  const azkena = gertaerak.findLast((g) => releak[g.xehetasuna] === rele && (g.mota in ALDAKETA_MOTAK || /^(tenporizadorea_|lehenetsia)/.test(g.mota)));
+  const zatiak = [];
+  if (azkena && azkena.ordua_s !== null && ALDAKETA_MOTAK[azkena.mota] === rele.piztuta) {
+    zatiak.push(`${noizTestua(azkena.ordua_s * 1000, orain_ms)} ordutik ${rele.piztuta ? "piztuta" : "itzalita"}.`);
+  }
+  if (!ordutegiaAgintzen(rele.ordutegia)) zatiak.push(rele.piztuta ? "Ez da berez itzaliko." : "Ez da berez piztuko.");
+  return zatiak.join(" ");
+}
+
 /** Zirriborroa gailuan gordetakoaren desberdina den («Gorde gabe» erakusteko). */
 export function zirriborroaAldatuta(zirriborroa, gordea) {
   // Tarterik gabe «gaituta» ez da ezer: editoreak hutsik dagoena gaituta irekitzen du, eta hori ez da aldaketa
@@ -236,23 +322,33 @@ export const ABIARAZTE_MOTIBOAK = [
 
 /** Gertaera bat (erregistroa) → esaldia. releak: egoerako erreleak, «lehenetsia»-ren izena ateratzeko. */
 export function gertaeraTestua(g, releak = []) {
+  const aldiz = g.kopurua > 1 ? `${g.kopurua} aldiz ` : ""; // firmwareak etenak biltzen ditu: ordua lehenengoarena da
+  const izena = () => releak[g.xehetasuna]?.izena ?? `${g.xehetasuna + 1}. errelea`;
   switch (g.mota) {
     case "abiaraztea":
       return `Abiarazi da: ${ABIARAZTE_MOTIBOAK[g.xehetasuna] ?? `${g.xehetasuna}. arrazoia`}`;
     case "wifi_etena":
-      return "Wifia eten da";
+      return `Wifia ${aldiz}eten da`;
     case "mqtt_etena":
-      return "Zerbitzariarekiko konexioa eten da";
+      return `Zerbitzariarekiko konexioa ${aldiz}eten da`;
     case "ordua_lortua":
       return "Gailuak ordua lortu du";
     case "lehenetsia":
-      return `${releak[g.xehetasuna]?.izena ?? `${g.xehetasuna + 1}. errelea`} egoera lehenetsian jarri da`;
+      return `${izena()} egoera lehenetsian jarri da`;
     case "biltegi_errorea":
       return "Memoria errorea";
     case "tenporizadorea_hasi":
-      return `${releak[g.xehetasuna]?.izena ?? `${g.xehetasuna + 1}. errelea`}: tenporizadorea hasi da`;
+      return `${izena()}: tenporizadorea hasi da`;
     case "tenporizadorea_amaitu":
-      return `${releak[g.xehetasuna]?.izena ?? `${g.xehetasuna + 1}. errelea`}: tenporizadorea amaitu da`;
+      return `${izena()}: tenporizadorea amaitu da`;
+    case "eskuz_piztu":
+      return `${izena()} eskuz piztu da`;
+    case "eskuz_itzali":
+      return `${izena()} eskuz itzali da`;
+    case "ordutegiak_piztu":
+      return `${izena()} ordutegiak piztu du`;
+    case "ordutegiak_itzali":
+      return `${izena()} ordutegiak itzali du`;
     default:
       return g.mota; // firmware berriago baten mota: bere izenarekin
   }

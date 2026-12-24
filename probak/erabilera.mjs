@@ -170,7 +170,10 @@ async function inguruaSortu({ gakoa = GAKO_PROBA, gemini = geminiLehenetsia, aho
     elkarrizketa: orria.locator("#jarvis-elkarrizketa"),
     mezuak: () => orria.locator("#jarvis-mezuak li").allInnerTexts(),
     // Galdera bat idatzi eta bidali (txatean)
-    async galdetu(testua) { await orria.fill("#jarvis-galdera", testua); await orria.press("#jarvis-galdera", "Enter"); },
+    async galdetu(testua) {
+      if (await orria.locator("#hitz-egin").isVisible()) await orria.click("#hitz-egin"); // txata itxita badago, ireki
+      await orria.fill("#jarvis-galdera", testua); await orria.press("#jarvis-galdera", "Enter");
+    },
     async elkarrizketaIrekita() { await orria.waitForSelector("#jarvis-elkarrizketa[open]", { timeout: 6000 }); await lo(650); },
     async elkarrizketaItxita() { await orria.waitForSelector("#jarvis-elkarrizketa:not([open])", { state: "attached", timeout: 6000 }); },
     async txatean(erregexpa, muga = 6000) {
@@ -202,7 +205,9 @@ const E = [];
 const esc = (izena, f, auk = {}) => E.push([izena, f, auk]);
 const T = (i, n) => { const r = i.rele(n); return {
   r, sw: r.locator(".rele__goia .etengailua"), inp: r.locator(".rele__etengailua"),
-  async ikusi() { const g = async (k) => (await r.locator(k).innerText()).trim(); return `[${n}] ${await g(".rele__egoera")} | ${await g(".rele__mezua")} | ${await g(".rele__tenporizadorea")} | ${await g(".erregela__laburpena")}`; },
+  // Interruptorea ukitu; hesia itzaltzeko galdera agertzen bada, «Nik piztu arte»
+  async ukitu() { await r.locator(".rele__goia .etengailua").click(); if (await i.orria.locator("#itzali-galdera").isVisible()) { await lo(650); await i.orria.locator("#itzali-galdera .aukera-txipa").last().click(); await i.orria.click("#itzali-bai"); } },
+  async ikusi() { const g = async (k) => (await r.locator(k).innerText()).trim(); return `[${n}] ${await g(".rele__egoera")} | ${await g(".rele__mezua")} | ${await g(".rele__tenporizadorea")} | ${await g(".erregela__laburpena")} | ${await r.locator(".rele__estimazioa").isVisible() ? "ESTIMACIÓN: " + await g(".rele__estimazioa") : ""}`; },
   async ed() { const g = async (k) => (await r.locator(k).allInnerTexts()).map((x) => x.trim()).filter(Boolean).join(" / "); return `editor=${await r.locator(".editorea").evaluate((d) => d.open)} errores: ${await g(".editorea__errorea")} ${await g(".tartea__errorea")} · estado: ${await g(".editorea__egoera")} · foco: ${await i.orria.evaluate(() => document.activeElement?.className || document.activeElement?.tagName)}`; },
   modua: (v) => r.locator(".aukera-txipa", { has: i.orria.locator(`.modua[value=${v}]`) }).click(),
   zabaldu: (k) => r.locator(`${k} > summary`).click(),
@@ -221,8 +226,8 @@ esc("1 entrar", async (i, l) => {
 });
 esc("2 interruptores", async (i, l) => {
   for (const n of ["Oilo argia", "Pastorea"]) { const t = T(i, n); l("inicio " + await t.ikusi());
-    await t.sw.click(); await lo(50); l("justo al tocar " + await t.ikusi()); await lo(itx); l("después " + await t.ikusi());
-    await t.sw.click(); await lo(itx); l("otra vez " + await t.ikusi()); }
+    await t.ukitu(); await lo(50); l("justo al tocar " + await t.ikusi()); await lo(itx); l("después " + await t.ikusi());
+    await t.ukitu(); await lo(itx); l("otra vez " + await t.ikusi()); }
   l("órdenes enviadas: " + i.aginduak.length); l("registro: " + (await i.orria.locator("#gertaerak").innerText()).replace(/\n+/g, " / ").slice(0, 300));
 });
 esc("3 temporizador luz", async (i, l) => {
@@ -267,9 +272,16 @@ esc("6 horario: franjas", async (i, l) => {
 });
 esc("7 sin placa y sin red", async (i, l) => {
   const t = T(i, "Oilo argia"); await t.zabaldu(".editorea"); i.sim.deskonektatuZakar(); await lo(1200);
-  l("placa caída: " + await i.orria.locator("#gailua-egoera").innerText() + " · " + await i.orria.locator("#gailua-oharra").innerText() + " · " + await t.ikusi() + " · interruptor bloqueado=" + await t.inp.isDisabled());
+  l("placa caída: " + await i.orria.locator("#gailua-egoera").innerText() + " · " + await i.orria.locator("#goiko-oharra").innerText() + " · " + await t.ikusi() + " · interruptor bloqueado=" + await t.inp.isDisabled());
   await t.r.locator(".editorea__gorde").click(); await lo(300); l("guardar horario sin placa → " + await t.ed()); await i.orria.screenshot({ path: path.join(AR, "7-sin-placa.png"), fullPage: true });
   await i.broker.itxi(); await lo(1500); l("sin servidor: " + await i.orria.locator("#konexioa").innerText() + " · " + await t.ikusi());
+});
+esc("7b temporizador en marcha y placa caída; pregunta de la valla", async (i, l) => {
+  const t = T(i, "Pastorea"); await t.sw.click(); await lo(700); l("pregunta: " + (await i.orria.innerText("#itzali-galdera")).replace(/\n+/g, " / "));
+  await i.orria.screenshot({ path: path.join(AR, "7b-pregunta.png") }); await i.orria.click("#itzali-bai"); await lo(itx); l("apagada 1 h " + await t.ikusi());
+  await i.orria.screenshot({ path: path.join(AR, "7b-apagada.png") }); i.sim.deskonektatuZakar(); await lo(1200); l("placa caída " + await t.ikusi());
+  await i.orria.screenshot({ path: path.join(AR, "7b-caida.png") }); await i.desfasea(3700e3); await lo(1500); l("una hora después " + await t.ikusi());
+  await i.orria.click("#hitz-egin"); await lo(500); await i.orria.screenshot({ path: path.join(AR, "7b-chat.png") });
 });
 esc("8 la placa no contesta", async (i, l) => {
   const t = T(i, "Oilo argia"); i.sim.atzerapenaEzarri(60000); await t.sw.click(); await lo(2000); l("a los 2 s " + await t.ikusi()); let s = 2; while ((await t.ikusi()).includes("zain") && s < 40) { await lo(1000); s++; } l(`a los ${s} s ` + await t.ikusi());
@@ -300,7 +312,7 @@ esc("12 JARVIS y la valla", async (i, l) => {
   for (const g of ["apaga la valla", "media hora"]) { await i.galdetu(g); await lo(900); }
   l("chat: " + (await i.mezuak()).join(" / ")); l("ventana: " + (await i.orria.locator("#jarvis-elkarrizketa").innerText()).replace(/\n+/g, " / "));
   await i.orria.screenshot({ path: path.join(AR, "12-ventana.png") }); await i.orria.click("#jarvis-ez"); await lo(300);
-  await i.orria.locator("section.jarvis").screenshot({ path: path.join(AR, "12-chat.png") }); l("órdenes enviadas: " + i.aginduak.length);
+  await i.orria.locator("#jarvis-txata").screenshot({ path: path.join(AR, "12-chat.png") }); l("órdenes enviadas: " + i.aginduak.length);
 }, { gemini: (() => { const e = [0, 1800].map((iraupena_s) => txatEkintza([{ rele_id: "pastor", piztu: false, iraupena_s }])); return (d) => (d.mota === "laburpena" ? laburpenaOndo() : e.shift()); })() });
 
 test("uso", { concurrency: true, timeout: 58000 }, async (t) => {
