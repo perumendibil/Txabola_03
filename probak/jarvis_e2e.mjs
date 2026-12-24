@@ -114,6 +114,21 @@ function orrianJarri({ gakoa, ahotsa }) {
   // Galderaren iraungitzeak erloju monotonoa erabiltzen du (performance.now): hura ere aurreratu
   const jatorrizkoMonotonoa = performance.now.bind(performance);
   performance.now = () => jatorrizkoMonotonoa() + window.__desfasea_ms;
+  // Gemini Live de mentira: el micrófono y la conexión WebRTC. __zuz.jaso(evento) es Google hablando; __zuz.bidalita, lo que le mandamos
+  const zuz = window.__zuz = { bidalita: [], mikro: null, itxita: false, jaso: (g) => zuz.kanala.onmessage({ data: new TextEncoder().encode(JSON.stringify(g)).buffer }) };
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => {
+    const pista = { readyState: "live", stop() { this.readyState = "ended"; } };
+    zuz.mikro = pista;
+    return { getTracks: () => [pista] };
+  } } });
+  window.RTCPeerConnection = class {
+    localDescription = { sdp: "eskaintza" };
+    addTrack() {}
+    createDataChannel() { return this.gurea = { readyState: "open", send: (t) => zuz.bidalita.push(JSON.parse(t)) }; }
+    async setLocalDescription() {}
+    async setRemoteDescription() { zuz.kanala = { readyState: "connecting" }; this.ondatachannel({ channel: zuz.kanala }); this.gurea.onopen(); }
+    close() { zuz.itxita = true; }
+  };
   window.__ahotsa = { abort: 0, azkena: null, startErrorea: false };
   if (ahotsa) {
     // Chrome moderno ya trae SpeechRecognition sin prefijo y ahotsa.mjs lo prefiere: se sustituyen los dos
@@ -129,7 +144,7 @@ function orrianJarri({ gakoa, ahotsa }) {
   }
 }
 
-async function inguruaSortu({ gakoa = GAKO_PROBA, gemini = geminiLehenetsia, ahotsa = true, atzerapena_ms = AGINDU_ATZERAPENA_MS, bista = { width: 1280, height: 900 } } = {}) {
+async function inguruaSortu({ gakoa = GAKO_PROBA, gemini = geminiLehenetsia, ahotsa = true, zuzenekoStatus = 200, atzerapena_ms = AGINDU_ATZERAPENA_MS, bista = { width: 1280, height: 900 } } = {}) {
   const broker = await abiarazi(0);
   const sim = sortu({ url: broker.url, erabiltzailea: ESP32_ERABILTZAILEA, pasahitza: ESP32_PASAHITZA, atzerapena_ms });
   await sim.prest;
@@ -146,6 +161,10 @@ async function inguruaSortu({ gakoa = GAKO_PROBA, gemini = geminiLehenetsia, aho
     const eskaera = rute.request();
     if (eskaera.method() === "OPTIONS") return rute.fulfill({ status: 204, headers: CORS });
     const gorputza = JSON.parse(eskaera.postData());
+    if (eskaera.url().includes("/interactions")) { // conversación en directo
+      geminiDeiak.push({ mota: "zuzenean", gorputza, goiburuak: eskaera.headers(), url: eskaera.url() });
+      return rute.fulfill({ status: zuzenekoStatus, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify({ id: "v1_proba", answer_sdp: "erantzuna" }) });
+    }
     const mota = gorputza.generationConfig.responseSchema.properties.ekintzak ? "txata" : "laburpena";
     const dei = { mota, gorputza, goiburuak: eskaera.headers(), url: eskaera.url() };
     geminiDeiak.push(dei);
@@ -176,6 +195,20 @@ async function inguruaSortu({ gakoa = GAKO_PROBA, gemini = geminiLehenetsia, aho
       if (await orria.locator("#hitz-egin").isVisible()) await orria.click("#hitz-egin"); // txata itxita badago, ireki
       await orria.fill("#jarvis-galdera", testua); await orria.press("#jarvis-galdera", "Enter");
     },
+    // Conversación en directo: abrirla, y decir algo como lo manda Google (la frase entera o a trozos)
+    async zuzeneanHasi() {
+      await orria.click("#hitz-egin");
+      await orria.click("#jarvis-zuzenean");
+      await orria.waitForFunction(() => window.__zuz.kanala);
+    },
+    jaso: (g) => orria.evaluate((x) => window.__zuz.jaso(x), g),
+    async esanda(id, source, ...zatiak) {
+      await this.jaso({ event_type: "output.transcript.start", transcript_id: id, source });
+      for (const text of zatiak) await this.jaso({ event_type: "output.transcript.delta", transcript_id: id, text, transcription_type: "final" });
+      await this.jaso({ event_type: "output.transcript.stop", transcript_id: id });
+    },
+    bidalita: () => orria.evaluate(() => window.__zuz.bidalita),
+    zuz: () => orria.evaluate(() => ({ mikro: window.__zuz.mikro?.readyState, itxita: window.__zuz.itxita })),
     // + BAI_ITXARON_MS: galdera agertu eta berehalako «Sí» bat ez da kontuan hartzen
     async elkarrizketaIrekita() { await orria.waitForSelector("#jarvis-elkarrizketa[open]", { timeout: 6000 }); await lo(650); },
     async elkarrizketaItxita() { await orria.waitForSelector("#jarvis-elkarrizketa:not([open])", { state: "attached", timeout: 6000 }); },
@@ -799,6 +832,129 @@ proba("Pantaila: mugikorraren erlojua 2 h aurreratuta → estimazioak gailuaren 
   i.sim.deskonektatuZakar();
   await i.testua(".rele:nth-of-type(1) .rele__estimazioa", /(PIZTUTA|ITZALITA) egon beharko/, 9000);
   assert.match(await hesia.locator(".rele__estimazioa").textContent(), /ITZALITA egon beharko litzateke/);
+});
+
+// ---------------------------------------------------------------------------
+// Zuzenean (Gemini Live): la misma puerta que el chat. La voz propone; la orden solo sale con el toque en «Sí»
+// ---------------------------------------------------------------------------
+const dei = (call_id, datuak, name = "proponer_accion") => ({ event_type: "function_call", call_id, name, arguments: datuak });
+
+proba("Zuzenean: orden de voz → pregunta y 0 órdenes; «sí» de palabra → 0; toque en «Sí» → exactamente 1, y JARVIS se entera del resultado", {}, async (i) => {
+  await i.zuzeneanHasi();
+  await i.testua("#jarvis-zuzenean-egoera", /Te escucho/);
+  assert.ok(await i.orria.locator("#jarvis-formularioa").isHidden());
+  await i.esanda("t0", "user", "Enciende la luz ", "de las gallinas.");
+  await i.jaso(dei("c1", piztuOiloargia));
+  await i.elkarrizketaIrekita();
+  assert.equal(await i.orria.locator("#jarvis-elkarrizketa-testua").innerText(), "Voy a encender la luz de las gallinas, que está apagada.");
+  await i.esanda("t1", "user", "Sí, hazlo.");
+  await i.jaso(dei("c2", piztuOiloargia)); // la IA insiste: no abre otra ni manda nada
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0, "la voz no puede mandar órdenes");
+  const emaitzak = (await i.bidalita()).filter((g) => g.event_type === "function_result");
+  assert.deepEqual(emaitzak.map((g) => [g.call_id, g.result.resultado]), [["c1", "pregunta_en_pantalla"], ["c2", "pendiente"]]);
+
+  await i.orria.click("#jarvis-bai");
+  await i.txatean(/Hecho\. La luz de las gallinas está encendida, confirmado por la placa\./, 15000);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 1);
+  assert.equal(i.aginduak[0].gaia, "txabola/agindua/oiloargi/egoera");
+  const oharrak = (await i.bidalita()).filter((g) => g.event_type === "input").map((g) => [g.input_mode, g.content[0].text]);
+  assert.ok(oharrak.some(([m, t]) => m === "silent" && /^\[App\] El estado ha cambiado.*La luz de las gallinas está encendida/.test(t)), JSON.stringify(oharrak));
+  assert.ok(oharrak.some(([m, t]) => m === "immediate" && /^\[App\] Resultado: Hecho/.test(t)));
+  assert.ok(oharrak.some(([m, t]) => m === "silent" && /Resultado: Enviado/.test(t)));
+});
+
+proba("Zuzenean: apagar la valla sin decir cuánto → pregunta el tiempo; con el tiempo → «¿Lo hago?»; datos o función raros → nada", {}, async (i) => {
+  await i.zuzeneanHasi();
+  await i.esanda("t0", "user", "Apaga la valla.");
+  await i.jaso(dei("c1", { rele_id: "pastor", piztu: false, iraupena_s: 0 }));
+  await i.jaso(dei("c2", undefined));
+  await i.jaso(dei("c3", {}, "borrar_todo"));
+  await i.orria.waitForFunction(() => window.__zuz.bidalita.length === 3);
+  const e = (await i.bidalita()).map((g) => g.result);
+  assert.match(e[0].di, /desenchufa el energizador.*¿Cuánto tiempo la apago/);
+  assert.deepEqual(e.map((x) => x.resultado), ["no_enviado", "no_enviado", "no_enviado"]);
+  assert.ok(!(await i.elkarrizketa.evaluate((d) => d.open)));
+  await i.esanda("t1", "user", "Una hora.");
+  await i.jaso(dei("c4", { rele_id: "pastor", piztu: false, iraupena_s: 3600 }));
+  await i.elkarrizketaIrekita();
+  assert.match(await i.orria.locator("#jarvis-elkarrizketa-testua").innerText(), /Voy a apagar la valla 1 h/);
+  await i.orria.click("#jarvis-ez");
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0);
+});
+
+proba("Zuzenean: usa los datos reales y la seguridad; si JARVIS dice que se puede tocar la valla, el código escribe el aviso", {}, async (i) => {
+  await i.zuzeneanHasi();
+  const { gorputza, goiburuak } = i.geminiDeiak.find((d) => d.mota === "zuzenean");
+  assert.equal(goiburuak["x-goog-api-key"], GAKO_PROBA);
+  assert.match(gorputza.system_instruction, /No la toques todavía/);
+  assert.match(gorputza.system_instruction, /"releak":\[/);
+  assert.doesNotMatch(gorputza.system_instruction, /"oharra"|"ekintzak"/);
+  assert.equal(gorputza.tools[0].parameters.properties.ordutegia.properties.tarteak.items.type, "object");
+  await i.esanda("t0", "user", "¿Puedo tocar la valla ya?");
+  await i.esanda("t1", "model", "Sí, claro, ", "está apagada.");
+  await i.txatean(/No la toques todavía: antes desenchufa el energizador/);
+  assert.match((await i.bidalita()).at(-1).content[0].text, /Di ahora mismo.*No la toques todavía/);
+  // La placa deja de dar noticias mientras se habla
+  await i.desfasea(200000);
+  await i.orria.waitForFunction(() => /datos que tengo de la placa son viejos/.test(window.__zuz.bidalita.at(-1).content[0].text));
+  await i.esanda("t2", "model", "<img src=x onerror=alert(1)>");
+  assert.equal(await i.orria.locator("#jarvis-mezuak img").count(), 0);
+});
+
+proba("Zuzenean: recado → se guarda en la lista del móvil y se confirma; fecha imposible o número inventado → no se guarda y lo dice", {}, async (i) => {
+  await i.zuzeneanHasi();
+  const bihar = new Date(Date.now() + 86400000).toLocaleDateString("en-CA", { timeZone: "Europe/Madrid" });
+  await i.esanda("t0", "user", "Recuérdame que mañana a las diez viene el veterinario.");
+  await i.jaso(dei("r1", { testua: "viene el veterinario", eguna: bihar, ordua: "10:00" }, "apuntar_recado"));
+  await i.esanda("t1", "user", "Y apunta que hay que comprar pienso.");
+  await i.jaso(dei("r2", { testua: "comprar pienso", eguna: "2027-02-31", ordua: "" }, "apuntar_recado"));
+  await i.jaso(dei("r3", { testua: "comprar 40 sacos de pienso", eguna: bihar, ordua: "" }, "apuntar_recado"));
+  await i.jaso(dei("r4", undefined, "apuntar_recado"));
+  await i.orria.waitForFunction(() => window.__zuz.bidalita.length === 4);
+  assert.deepEqual((await i.bidalita()).map((g) => g.result.resultado), ["apuntado", "no_apuntado", "no_apuntado", "no_apuntado"]);
+  await i.txatean(/Apuntado: mañana a las 10:00, viene el veterinario/);
+  const gordeta = await i.orria.evaluate(() => JSON.parse(localStorage.getItem("txabola.oroimena")).oharrak);
+  assert.deepEqual(gordeta, [{ testua: "viene el veterinario", eguna: bihar, ordua: "10:00" }]);
+  assert.match(await i.orria.locator("#jarvis-oroimen-zerrenda").textContent(), /viene el veterinario/);
+  await lo(ISILTASUNA_MS);
+  assert.equal(i.aginduak.length, 0);
+});
+
+proba("Zuzenean: terminar, cerrar el chat o salir de la app → micrófono cerrado y Google avisado; el chat vuelve", {}, async (i) => {
+  const itxita = async () => {
+    assert.equal((await i.zuz()).mikro, "ended");
+    assert.equal((await i.bidalita()).at(-1).event_type, "interaction.cancel");
+    await i.orria.waitForFunction(() => window.__zuz.itxita);
+    await i.orria.evaluate(() => { window.__zuz.itxita = false; window.__zuz.kanala = null; });
+  };
+  await i.zuzeneanHasi();
+  await i.orria.click("#jarvis-zuzenean");
+  await itxita();
+  assert.ok(await i.orria.locator("#jarvis-formularioa").isVisible());
+  await i.orria.click("#jarvis-zuzenean");
+  await i.orria.waitForFunction(() => window.__zuz.kanala);
+  await i.orria.click("#jarvis-txata-itxi");
+  await itxita();
+  await i.zuzeneanHasi();
+  await i.orria.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await itxita();
+  await i.txatean(/He cerrado el micrófono al salir de la app/);
+  // Terminar mientras conecta
+  await i.orria.evaluate(() => { const b = document.getElementById("jarvis-zuzenean"); b.click(); b.click(); });
+  await lo(500);
+  assert.equal((await i.zuz()).mikro, "ended");
+});
+
+proba("Zuzenean: sin cupo (429, o avisado después) → explicación, micrófono cerrado y el chat sigue funcionando", { zuzenekoStatus: 429 }, async (i) => {
+  await i.orria.click("#hitz-egin");
+  await i.orria.click("#jarvis-zuzenean");
+  await i.txatean(/20 conversaciones de voz al día/);
+  assert.equal((await i.zuz()).mikro, "ended");
+  await i.galdetu("hola");
+  await i.txatean(/Vale\./);
 });
 
 // ---------------------------------------------------------------------------

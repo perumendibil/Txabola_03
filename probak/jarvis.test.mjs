@@ -516,7 +516,7 @@ test("jarvis.mjs no importa sarea.mjs ni nada que publique", () => {
 
 // PLAN-jarvis.md, «Las dos puertas»: ningún archivo de JARVIS puede publicar por su cuenta
 test("Ningún archivo de JARVIS importa sarea.mjs ni usa argitaratu", () => {
-  for (const izena of ["jarvis.mjs", "laburpena.mjs", "gemini.mjs", "ahotsa.mjs", "nortasuna.mjs", "jarvis-pantaila.js"]) {
+  for (const izena of ["jarvis.mjs", "laburpena.mjs", "gemini.mjs", "ahotsa.mjs", "nortasuna.mjs", "zuzenean.mjs", "jarvis-pantaila.js"]) {
     const kodea = readFileSync(new URL(`../docs/${izena}`, import.meta.url), "utf8");
     assert.doesNotMatch(kodea, /import[^;]*sarea\.mjs/, `${izena} inportatzen du sarea.mjs`);
     assert.doesNotMatch(kodea, /\bargitaratu\b/, `${izena} aipatzen du argitaratu`);

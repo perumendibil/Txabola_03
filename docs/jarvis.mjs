@@ -274,6 +274,21 @@ const TXAT_EGITURA = JSON_EGITURA({
   oharra: JSON_EGITURA({ testua: { type: "STRING" }, eguna: { type: "STRING" }, ordua: { type: "STRING" } }, ["testua", "eguna", "ordua"]),
 }, ["testua", "ekintzak", "oharra"]);
 
+// Lo mismo que puede pedir en el chat (una acción o un recado), como herramientas para la conversación en directo.
+// Interactions pide los tipos en minúscula.
+const tresnaEgitura = (egitura) => JSON.parse(JSON.stringify(egitura), (k, v) => (k === "type" && typeof v === "string" ? v.toLowerCase() : v));
+export const ZUZENEKO_TRESNAK = [{
+  type: "function",
+  name: "proponer_accion",
+  description: "Abre en la pantalla la pregunta «¿Lo hago?» para encender, apagar, poner un temporizador o cambiar un horario. No hace nada hasta que la persona toca «Sí».",
+  parameters: tresnaEgitura(TXAT_EGITURA.properties.ekintzak.items),
+}, {
+  type: "function",
+  name: "apuntar_recado",
+  description: "Guarda un recado con su fecha en el móvil. Devuelve si se ha guardado o no.",
+  parameters: tresnaEgitura(TXAT_EGITURA.properties.oharra),
+}];
+
 const LABURPEN_JARRAIBIDEAK = `Eres el asistente de una cuadra con un pastor eléctrico (Pastorea) y la luz de las gallinas (Oilo argia).
 Escribe en EUSKERA, en 1 a 3 frases cortas, SOLO lo que dicen los puntos de "puntuak", empezando por los que tienen adi=true.
 REGLA ESTRICTA, sin excepciones:

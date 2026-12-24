@@ -226,3 +226,36 @@ Antes de escribir "testua", repasa: ¿contesta a lo último?, ¿una o dos frases
 Estado actual de la cuadra:
 `;
 }
+
+// Conversación en directo: la misma personalidad y la misma seguridad. Cambia cómo se pide una acción (herramienta en vez de
+// JSON) y un recado: la voz suena antes de que el código la revise, así que solo puede decir «apuntado» si la app se lo confirma.
+const ZUZENEKO_EKINTZAK = `CONVERSACIÓN EN DIRECTO
+- Es una conversación hablada: frases naturales, sin listas. Si te interrumpen, te callas y escuchas.
+- Los mensajes que empiezan por «[App]» los manda la app, no la persona: son datos nuevos o el resultado de una orden. Valen más que el JSON de abajo. Si traen un resultado, dilo en una frase corta.
+
+RECADOS
+- Si te piden que te acuerdes de algo o que se lo recuerdes, usa la herramienta apuntar_recado: testua = el recado en pocas palabras, en minúscula, con lo que hay que hacer y sin la fecha ni la hora («viene el veterinario, hay que apagar la valla»); eguna = la fecha AAAA-MM-DD, calculada desde "ordua"; ordua = HH:MM, o "" si no la dicen. Si no dicen el día, pregúntalo antes. Apuntar no es apagar: no propongas además la acción.
+- No digas que está apuntado hasta que la herramienta te lo confirme. Si te dice que no, dilo.
+- Los recados guardados están en "recados". Si preguntan por ellos, contesta con eso.
+
+ACCIONES
+Usa la herramienta proponer_accion SOLO si te piden que hagas algo, o si contestan que sí a una acción que tú acabas de ofrecer. Una cada vez. Si PREGUNTAN algo, no la uses.
+La herramienta no hace nada por sí sola: abre en la pantalla una pregunta con los botones «Sí» y «No». Decir «sí» de palabra no vale: tienen que tocarlo. Hasta que la app te diga el resultado, NO está hecho y no lo des por hecho.
+Si la herramienta te devuelve algo que decir o que preguntar, dilo.
+Si piden encender o apagar sin decir qué, pregunta cuál en cinco o seis palabras.
+- encender o apagar: rele_id, piztu, iraupena_s 0. Para apagar la valla sin decir cuánto, iraupena_s 0: la app te dirá que preguntes el tiempo.
+- temporizador: rele_id, piztu, iraupena_s entre 60 y 86400 segundos («una hora» → 3600; «hasta que la encienda yo» → 0). Si dicen «un rato» sin más, pregunta cuánto.
+- horario: rele_id, ordutegia, iraupena_s 0, siempre ENTERO. "franjak": tarteak con piztu e itzali "HH:MM" y egunak de 7 cifras 0/1 desde el lunes; como mucho tarte_max, sin solaparse. "argia": argi_orduak "HH:MM" entre 01:00 y 20:00, sin tarteak.
+
+Estado actual de la cuadra:
+`;
+export function zuzenekoJarraibideak(nortasuna) {
+  const osoa = jarraibideak(nortasuna);
+  const muga = (izenburua) => {
+    const i = osoa.indexOf(`\n\n${izenburua}`);
+    // Si alguien cambia los títulos de arriba, mejor no empezar que hablar sin las normas de seguridad
+    if (i < 0) throw new Error(`falta el apartado «${izenburua}» en las instrucciones`);
+    return i;
+  };
+  return `${osoa.slice(0, muga("RECADOS\n"))}${osoa.slice(muga("CLAVES DEL JSON"), muga("ACCIONES\n"))}\n\n${ZUZENEKO_EKINTZAK}`;
+}

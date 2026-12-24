@@ -6,15 +6,16 @@
 import { gertaerakLaburtu } from "./laburpena.mjs";
 import {
   testuinguruaSortu, laburpenEskaera, laburpenIturria, txatEskaera, erantzunaIrakurri, ekintzaProposatu, laburpenGakoa,
-  hesiAbisuarekin, iraupenaGaldetuBeharDa, ordutegiJarraipena, iraupenaTestua, datuAsmatuak,
+  hesiAbisuarekin, HESI_ABISUA, ZUZENEKO_TRESNAK, iraupenaGaldetuBeharDa, ordutegiJarraipena, iraupenaTestua, datuAsmatuak,
   GEMINI_ERROREAK, LABURPEN_ERROREAK, GALDERA_MAX_KARAKTERE, HISTORIA_MAX_TXANDA,
 } from "./jarvis.mjs";
 import { geminiDeitu, gakoaGorde, gakoaKargatu, gakoaAhaztu, laburpenaGorde, laburpenaKargatu } from "./gemini.mjs";
 import {
   oraingoEgoera, hasierakoMezua, oroimenaKargatu, oroimenaGorde, oharBiziak, oharTestua, oharraEgiaztatu, oharraGehitu, oharErantzuna,
   energizadoreaEntzun, ohikoIraupena, itzaltzeaGogoratu, izenaEs, egoeraEs, handiz, orduaEs, noizEs, norNaiz, oroimenZerrenda,
-  txataGorde, txataKargatu,
+  txataGorde, txataKargatu, zuzenekoJarraibideak,
 } from "./nortasuna.mjs";
+import { zuzeneanIreki } from "./zuzenean.mjs";
 import { ahotsaBadago, entzun, esan } from "./ahotsa.mjs";
 import { releAldaketaBaimenduta, ordutegiAldaketaBaimenduta, ordutegiBera, ERLOJU_ZUZENKETA_S } from "./logika.mjs";
 import { TXABOLA_ZONA, ordutegiakAldatuBehar } from "./aurkezpena.mjs";
@@ -83,6 +84,7 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     laburpena: $("jarvis-laburpena"), laburpenTestua: $("jarvis-laburpen-testua"), iturria: $("jarvis-iturria"),
     mezuak: $("jarvis-mezuak"), formularioa: $("jarvis-formularioa"), galdera: $("jarvis-galdera"),
     mikrofonoa: $("jarvis-mikrofonoa"), bidali: $("jarvis-bidali"),
+    zuzenean: $("jarvis-zuzenean"), zuzeneanEgoera: $("jarvis-zuzenean-egoera"), ahotsa: $("jarvis-ahotsa"),
     txata: $("jarvis-txata"), txataItxi: $("jarvis-txata-itxi"), hitzEgin: $("hitz-egin"), barra: $("mikrofono-barra"),
     gakoa: $("jarvis-gakoa"), gakoFormularioa: $("jarvis-gako-formularioa"), gakoEremua: $("jarvis-gako-eremua"),
     gakoAhaztu: $("jarvis-gako-ahaztu"), gakoEgoera: $("jarvis-gako-egoera"),
@@ -102,6 +104,7 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   let laburpenDeia = { zain: false, azkena_ms: 0, errorea: null }; // errorea: { gakoa, kodea } azken hutsegitekoa
   let txatZain = false;          // galdera bat Gemini-ren zain
   let entzuten = null;           // ahotsa.entzun-en kudeatzailea | null
+  let zuzenean = null;           // conversación en directo: { saioa, burbuilak, galdera, aztarna } | null
   let proposamena = null;        // irekita dagoen galdera: { ekintza, galdera, ireki_ms, oinarria }
   const jarraipenak = [];        // bidalitako aginduak, gailuaren baieztapenaren zain: { ...ekintza, izena, bidalita_ms, sarrera }
 
@@ -110,11 +113,11 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   // -------------------------------------------------------------------------
 
   // mota: "user" | "jarvis" | "sistema" | "zain"
-  function mezuaGehitu(mota, testua) {
-    const li = document.createElement("li");
+  // li: ya en pantalla, si el mensaje ha ido llegando a trozos (conversación en directo)
+  function mezuaGehitu(mota, testua, li = document.createElement("li")) {
     li.className = `jarvis__mezua jarvis__mezua--${mota}`;
     li.textContent = testua;
-    el.mezuak.append(li);
+    if (!li.isConnected) el.mezuak.append(li);
     while (el.mezuak.children.length > MEZU_MAX) el.mezuak.firstElementChild.remove();
     el.mezuak.scrollTop = el.mezuak.scrollHeight;
     if (mota !== "zain") {
@@ -133,6 +136,19 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   // IAren erantzun batek esan dezakeena: lineako egoera eta erreleen egoera, tenporizadorea eta ordutegia
   const egoeraAztarna = (iku) => JSON.stringify([iku.linean,
     (iku.egoera?.releak ?? []).map((r) => [r.id, r.piztuta, r.tenporizadorea ?? null, r.ordutegia ?? null])]);
+
+  /** Lo que sabe la IA de la cuadra en este momento, y cómo tiene que ser la parte de la valla de sus instrucciones. */
+  function testuinguruaPrestatu(iku, orain) {
+    const gertaerak = iku.erregistroa?.gertaerak ?? null;
+    const testuingurua = testuinguruaSortu(iku, gertaerak, gertaerakLaburtu(gertaerak, iku, orain), orain);
+    const hesia = iku.egoera?.releak?.find((r) => r.abisatu_berriz_piztean === true);
+    const ohiko_s = ohikoIraupena(oroimena), ohikoa = ohiko_s ? iraupenaTestua(ohiko_s) : null;
+    testuingurua.ahora = oraingoEgoera(iku, orain).map((x) => x.testua);
+    if (agurra) testuingurua.ya_dicho = agurra;
+    testuingurua.recados = oharBiziak(oroimena, orain).map((n) => oharTestua(n, orain));
+    if (oroimena.energizadorea) testuingurua.ahora.push(`La persona dijo ${noizEs(oroimena.energizadorea.noiz_ms, orain)} que desenchufó el energizador, y todavía no ha dicho que lo haya vuelto a enchufar.`);
+    return { testuingurua, nortasuna: { hesiaPiztuta: hesia?.piztuta === true, ohikoa } };
+  }
 
   // ahotsez: galdera ahotsez egin bada, erantzuna ozenki irakurtzen da
   async function galdetu(galdera, ahotsez) {
@@ -161,23 +177,16 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     try {
       const iku = ikuspegia();
       const orain = Date.now();
-      const gertaerak = iku.erregistroa?.gertaerak ?? null;
-      const testuingurua = testuinguruaSortu(iku, gertaerak, gertaerakLaburtu(gertaerak, iku, orain), orain);
-      const hesia = iku.egoera?.releak?.find((r) => r.abisatu_berriz_piztean === true);
-      const ohiko_s = ohikoIraupena(oroimena), ohikoa = ohiko_s ? iraupenaTestua(ohiko_s) : null;
-      testuingurua.ahora = oraingoEgoera(iku, orain).map((x) => x.testua);
-      if (agurra) testuingurua.ya_dicho = agurra;
-      testuingurua.recados = oharBiziak(oroimena, orain).map((n) => oharTestua(n, orain));
-      if (oroimena.energizadorea) testuingurua.ahora.push(`La persona dijo ${noizEs(oroimena.energizadorea.noiz_ms, orain)} que desenchufó el energizador, y todavía no ha dicho que lo haya vuelto a enchufar.`);
+      const { testuingurua, nortasuna } = testuinguruaPrestatu(iku, orain);
       const aztarnaLehen = egoeraAztarna(iku);
-      const gorputza = txatEskaera(testuingurua, historia, galdera, { hesiaPiztuta: hesia?.piztuta === true, ohikoa });
+      const gorputza = txatEskaera(testuingurua, historia, galdera, nortasuna);
       const emaitza = await geminiBirritan(gemGakoa, gorputza);
       pentsatzen.remove();
       if (!emaitza.ok) return erantzun(GEMINI_ERROREAK[emaitza.errorea] ?? GEMINI_ERROREAK.erantzun_okerra);
       const irakurrita = erantzunaIrakurri(emaitza.json, [gorputza]); // iturriak: IAri bidalitako guztia (eskuliburua, datuak, historia, galdera)
       if (!irakurrita.ok) return erantzun(GEMINI_ERROREAK[irakurrita.errorea]);
       // Egoera ORAINGOA (Gemini-ren zain egon den bitartean aldatu daiteke), ez deia egitean zegoena
-      const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia(), { iraupenaGaldetu: iraupenaGaldetuBeharDa(galdera, historia), ohikoa });
+      const p = ekintzaProposatu(irakurrita.ekintzak, ikuspegia(), { iraupenaGaldetu: iraupenaGaldetuBeharDa(galdera, historia), ohikoa: nortasuna.ohikoa });
       const oharra = irakurrita.ekintzak.length === 0 && irakurrita.oharra?.testua ? oharraEgiaztatu(irakurrita.oharra, orain) : null;
       if (p.mota === "galdera") {
         // Galdera kodeak idazten du; IAren testua ez da erakusten, «ya lo he apagado» esan ez dezan
@@ -278,6 +287,7 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   });
   function txataItxi() {
     entzuteaGelditu();
+    zuzenean?.saioa.amaitu();
     globalThis.speechSynthesis?.cancel();
     el.txata.close();
     el.barra.hidden = false;
@@ -285,6 +295,137 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   }
   el.txataItxi.addEventListener("click", txataItxi);
   el.txata.addEventListener("keydown", (g) => { if (g.key === "Escape") txataItxi(); }); // show()-k ez du Esc berez kudeatzen
+
+  // -------------------------------------------------------------------------
+  // Conversación en directo. Las órdenes pasan por el mismo sitio que las del chat: ekintzaProposatu y el toque en «Sí».
+  // -------------------------------------------------------------------------
+
+  const ZUZENEKO_EGOERAK = { konektatzen: "Conectando…", entzuten: "Te escucho: habla", hizketan: "JARVIS habla: puedes interrumpirle" };
+
+  // freskoa ere bai: sin noticias de la placa, «está encendida» deja de ser algo que se sepa (Codex)
+  const zuzenekoAztarna = (iku) => egoeraAztarna(iku) + iku.freskoa;
+
+  function zuzenekoaMarraztu(egoera) { // null: cerrada
+    el.zuzenean.textContent = egoera ? "Terminar la conversación" : "Conversación en directo";
+    el.formularioa.hidden = egoera !== null; // una sola forma de hablar cada vez
+    el.zuzeneanEgoera.hidden = egoera === null;
+    el.zuzeneanEgoera.lastElementChild.textContent = ZUZENEKO_EGOERAK[egoera] ?? "";
+    el.zuzeneanEgoera.dataset.egoera = egoera === "konektatzen" ? "" : "ondo";
+  }
+
+  // «[App]»: así sabe la IA que no lo dice la persona (zuzenekoJarraibideak)
+  const zuzeneanJakinarazi = (testua, isilik) => zuzenean?.saioa.esan(`[App] ${testua}`, isilik);
+
+  function zuzenekoTestua(z, id, nork, zatia) {
+    let b = z.burbuilak.get(id);
+    if (!b) {
+      b = { nork, testua: "", li: document.createElement("li") };
+      b.li.className = `jarvis__mezua jarvis__mezua--${nork}`;
+      el.mezuak.append(b.li);
+      z.burbuilak.set(id, b);
+    }
+    b.testua += zatia;
+    b.li.textContent = b.testua;
+    el.mezuak.scrollTop = el.mezuak.scrollHeight;
+  }
+
+  function zuzenekoTestuaAmaitu(z, id) {
+    const b = z.burbuilak.get(id);
+    z.burbuilak.delete(id);
+    const testua = b?.testua.trim();
+    if (!testua) return void b?.li.remove();
+    if (b.nork === "user") {
+      z.galdera = `${z.galdera} ${testua}`.trim();
+      energizadoreaEntzun(testua, oroimena, Date.now());
+      oroimenaMarraztu();
+      return void mezuaGehitu("user", testua, b.li);
+    }
+    const { galdera } = z, aurrekoa = historia.at(-2)?.testua ?? "";
+    z.galdera = "";
+    if (galdera) historiaGehitu(galdera, testua);
+    else if (historia.at(-1)?.rola === "model") historia.at(-1).testua += `\n${testua}`; // sigue hablando de lo mismo, o cuenta un resultado
+    mezuaGehitu("jarvis", testua, b.li);
+    // La voz ya ha sonado y no se puede corregir, pero si faltaba el aviso de la valla, el código lo escribe y se lo hace decir
+    if (galdera && hesiAbisuarekin(galdera, testua, aurrekoa) !== testua) {
+      mezuaGehitu("jarvis", HESI_ABISUA);
+      zuzeneanJakinarazi(`Te has saltado el aviso de seguridad. Di ahora mismo, tal cual: «${HESI_ABISUA}»`);
+    }
+  }
+
+  // Lo último que ha dicho la persona. La transcripción puede no haberse cerrado todavía
+  const zuzenekoGaldera = (z) => [z.galdera, ...[...z.burbuilak.values()].filter((b) => b.nork === "user").map((b) => b.testua)].join(" ").trim();
+
+  // Los mismos límites que en el chat; la IA solo se entera de si se ha guardado
+  function zuzenekoOharra(z, datuak) {
+    const orain = Date.now(), galdera = zuzenekoGaldera(z), oharra = oharraEgiaztatu(datuak, orain);
+    const ona = oharra && datuAsmatuak(oharra.testua, [galdera, ...historia.map((h) => h.testua)]).length === 0;
+    const gordeta = ona && oharraGehitu(oroimena, oharra);
+    const testua = gordeta ? oharErantzuna(oharra, orain)
+      : ona ? "No he podido guardarlo en este móvil: apúntalo tú, por si acaso."
+        : "No lo he apuntado: no me cuadra la fecha o el recado. Dímelo otra vez con el día.";
+    oroimenaMarraztu();
+    historiaGehitu(galdera || "(recado de voz)", testua);
+    z.galdera = "";
+    mezuaGehitu("jarvis", testua); // escrito por el código: es lo que de verdad ha pasado
+    return { resultado: gordeta ? "apuntado" : "no_apuntado", di: testua };
+  }
+
+  // Lo que pide la IA → lo que se le contesta. Aquí no sale ninguna orden: como mucho, se abre «¿Lo hago?»
+  function zuzenekoTresna(z, izena, datuak) {
+    if (izena === "apuntar_recado") return zuzenekoOharra(z, datuak);
+    if (izena !== "proponer_accion") return { resultado: "no_enviado", di: "No sé hacer eso." };
+    if (proposamena) return { resultado: "pendiente", di: "Ya hay una pregunta en la pantalla: tiene que tocar «Sí» o «No»." };
+    const galdera = zuzenekoGaldera(z);
+    const ohiko_s = ohikoIraupena(oroimena);
+    const p = ekintzaProposatu([datuak], ikuspegia(), { iraupenaGaldetu: iraupenaGaldetuBeharDa(galdera, historia), ohikoa: ohiko_s ? iraupenaTestua(ohiko_s) : null });
+    if (p.mota === "galdera") elkarrizketaIreki(p); // lehenik: huts egiten badu, ez da ezer idazten
+    historiaGehitu(galdera || "(orden de voz)", p.galdera ?? p.testua);
+    z.galdera = "";
+    if (p.mota !== "galdera") return { resultado: "no_enviado", di: p.testua };
+    mezuaGehitu("jarvis", p.galdera);
+    return { resultado: "pregunta_en_pantalla", pregunta: p.galdera, di: "Resume la pregunta en una frase corta y pide que toque «Sí». Todavía NO está hecho." };
+  }
+
+  function zuzeneanHasi() {
+    if (txatZain) return;
+    if (!gemGakoa) return void mezuaGehitu("sistema", GEMINI_ERROREAK.gakorik_ez);
+    entzuteaGelditu();
+    globalThis.speechSynthesis?.cancel();
+    const iku = ikuspegia();
+    const { testuingurua, nortasuna } = testuinguruaPrestatu(iku, Date.now());
+    const { puntuak: _p, atencion: _a, ...datuak } = testuingurua; // puntuak: en euskera, como en el chat
+    const z = { saioa: null, burbuilak: new Map(), galdera: "", aztarna: zuzenekoAztarna(iku) };
+    zuzenekoaMarraztu("konektatzen");
+    z.saioa = zuzeneanIreki({
+      gakoa: gemGakoa,
+      jarraibideak: zuzenekoJarraibideak(nortasuna) + JSON.stringify(datuak),
+      tresnak: ZUZENEKO_TRESNAK,
+      audioa: el.ahotsa,
+      egoera: zuzenekoaMarraztu,
+      testua: (id, nork, zatia) => zuzenekoTestua(z, id, nork, zatia),
+      testuaAmaitu: (id) => zuzenekoTestuaAmaitu(z, id),
+      tresna: (izena, d) => zuzenekoTresna(z, izena, d),
+      itxita: (motiboa) => {
+        zuzenean = null;
+        for (const id of [...z.burbuilak.keys()]) zuzenekoTestuaAmaitu(z, id); // lo que se estaba diciendo no se pierde
+        zuzenekoaMarraztu(null);
+        if (motiboa) mezuaGehitu("sistema", motiboa);
+      },
+    });
+    zuzenean = z;
+  }
+
+  // El estado cambia mientras se habla (otra persona, el horario, un temporizador): la IA solo tenía el del principio
+  function zuzenekoaEguneratu(iku) {
+    if (!zuzenean) return;
+    const aztarna = zuzenekoAztarna(iku);
+    if (aztarna === zuzenean.aztarna) return;
+    if (zuzeneanJakinarazi(`El estado ha cambiado. Ahora: ${oraingoEgoera(iku, Date.now()).map((x) => x.testua).join(" ")}`, true)) zuzenean.aztarna = aztarna;
+  }
+
+  el.zuzenean.addEventListener("click", () => (zuzenean ? zuzenean.saioa.amaitu() : zuzeneanHasi()));
+  // Con la app en segundo plano o el móvil bloqueado, el micrófono no se queda abierto sin que se vea
+  document.addEventListener("visibilitychange", () => { if (document.hidden) zuzenean?.saioa.amaitu("He cerrado el micrófono al salir de la app."); });
 
   // -------------------------------------------------------------------------
   // Elkarrizketa: «¿Lo hago?». Agindu bakarra irteten da hemendik, eta «Sí» ukitu ondoren bakarrik.
@@ -326,6 +467,7 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
   function emaitzaJakinarazi(testua, historian = testua, sarrera = historia.at(-1)) {
     if (sarrera?.rola === "model") sarrera.testua += `\n[Resultado: ${historian}]`;
     mezuaGehitu("sistema", testua); // azkena: historia ere gordetzen du
+    zuzeneanJakinarazi(`Resultado: ${historian}`, /^(Enviado|Vale)/.test(testua)); // esos dos no hace falta decirlos: ya se ven
   }
 
   function proposamenaUtzi() {
@@ -605,6 +747,7 @@ export function jarvisHasi({ ikuspegia, releAldatu, ordutegiaBidali }) {
     bereKabuz(iku);
     laburpenaMarraztu(iku, Date.now());
     elkarrizketaZaindu(iku);
+    zuzenekoaEguneratu(iku); // antes del resultado: cuando la IA lo cuente, ya sabe cómo está todo
     jarraipenaBegiratu(iku);
   }
 

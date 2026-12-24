@@ -4,12 +4,20 @@
 
 ## Dónde estamos
 
-Los puntos 1 a 8 de la lista de mejoras (`C:\Workspace\ESP32\Txabola_03_repaso\LISTA.md`) están **grabados en la placa y publicados en la app (`txabola-11`; ahora `txabola-12`)** desde el 2026-12-24.
+Los puntos 1 a 8 de la lista de mejoras (`C:\Workspace\ESP32\Txabola_03_repaso\LISTA.md`) están **grabados en la placa y publicados en la app (`txabola-11`; ahora `txabola-13`)** desde el 2026-12-24.
 
 ## Siguiente paso
 
 1. Peru prueba en el iPhone y en la cuadra lo de «Sin probar».
-2. **Modo conversación de JARVIS** (hablar en directo, como el modo voz de ChatGPT). Valorado el 2026-12-24, sin empezar ni aprobar. Propuesta: Gemini Live (`gemini-live-1`); primero Peru lo prueba en AI Studio y luego una prueba mínima en el iPhone con datos falsos y sin órdenes. La voz sale antes de que el código pueda revisarla: las órdenes siguen pidiendo el toque en «Sí», y el estado real y el aviso de la valla van siempre en pantalla.
+2. **Conversación en directo con JARVIS:** hecha y publicada en la app (`txabola-13`) el 2026-12-24, con el sí de Peru. Falta que la pruebe en su iPhone (hay cupo desde las 9:00 del 25).
+   - **Qué es:** botón «Conversación en directo» en el chat (`docs/zuzenean.mjs`, `jarvis-pantaila.js`, `zuzenekoJarraibideak` en `nortasuna.mjs`). Usa `gemini-live-1` por WebRTC; el chat escrito y «Hablar» siguen con `gemini-3.5-flash-lite`.
+   - **Decidido por Peru (2026-12-24):** datos reales desde el principio; órdenes con la misma puerta que el chat (`ekintzaProposatu`, «¿Lo hago?» y el toque en «Sí»; un «sí» de palabra no vale); respuestas cortas; recados con la herramienta `apuntar_recado`, que solo da por apuntado lo que la app ha guardado; el micrófono se cierra a los 30 min y al salir de la app. Se prueba y se corrige sobre la marcha.
+   - **Comprobado con Google real** (en una página suelta, ya borrada): voz, transcripción, interrupciones y aviso del energizador. **Con un Google simulado:** todo lo demás, 6 pruebas «Zuzenean» en `probak/jarvis_e2e.mjs`.
+   - **Sin comprobar:** que el modelo de voz real use bien las herramientas `proponer_accion` y `apuntar_recado`, los mensajes «[App]» y el cierre; y el iPhone (sonido, eco, permiso del micrófono).
+   - **Cupo gratis: 20 conversaciones al día y 5 por minuto**, por clave; se renueva a las 9:00. El del chat va aparte.
+   - **Límite conocido:** la voz suena antes de que el código pueda revisarla. Si falta el aviso de la valla, el código lo escribe y se lo hace decir después; los datos inventados no se detectan, a diferencia del chat.
+   - **Codex:** 6 avisos en la versión integrada. Arreglados 2 (aviso de la valla también hablado; datos viejos). Descartados 4: «Sí» con el teclado (el foco está en «No»; ya era así), pregunta abierta con datos viejos (al tocar «Sí» se rechaza; tiene su prueba), micrófono en un corte (el navegador pasa solo a `failed` y se cierra) y sesión sin conectar al cerrar (no lleva audio).
+   - **Euskera:** Google no tiene voces marcadas como euskera, pero las de castellano lo hablan (`language: "eu-ES"`). Cuatro muestras en `Escritorio/JARVIS-euskera`; falta el oído de Peru y ver si entiende euskera hablado.
 
 ## Qué hay hecho
 
@@ -30,7 +38,7 @@ La estimación solo se enseña: **nunca se usa para mandar órdenes**. No sabe s
 - **Prueba corregida:** «Hesia ukitzea» de `probak/jarvis_e2e.mjs` fallaba a ratos porque tomaba el saludo por la respuesta. No era un fallo de la app.
 - **En la cuadra (Peru, 2026-12-24):** la placa con su alimentación, los dos relés desde la app, y la valla encendida con el energizador enchufado y dando impulsos. Antes, por el puerto serie: memoria conservada, hora de internet y conexión a EMQX.
 - **PC:** `sh probak/denak.sh` → 6 pruebas del firmware y 232 de la app, bien.
-- **Navegador:** `sh probak/nabigatzailea.sh` → 30 bien, 2 saltadas (capturas opcionales). Repaso de uso (`probak/erabilera.mjs`) leído y con capturas. Actualización de la app (`probak/sw_proba.mjs`), bien.
+- **Navegador:** `sh probak/nabigatzailea.sh` → 36 bien, 2 saltadas (capturas opcionales). Repaso de uso (`probak/erabilera.mjs`) leído y con capturas. Actualización de la app (`probak/sw_proba.mjs`), bien.
 - **El firmware compila** (en la madrugada): 1 141 016 bytes (87 %), RAM 18 %.
 - **Diseño:** 4,0 sobre 5, aprobada en la segunda ronda. Los últimos retoques (palabra de la estimación más grande, altura del chat) no están puntuados.
 - **Codex:** 4 avisos en la app. Arreglados 2 (la estimación usa el reloj de la placa, con su prueba; el aviso del temporizador de la valla recuerda desenchufar). Descartados 2, ya anotados como `shortcut:` en `docs/aurkezpena.mjs`: la hora repetida de octubre y la deriva de 1-2 min/día en «horas de luz»; solo afectan al texto de la estimación.
@@ -40,7 +48,7 @@ La estimación solo se enseña: **nunca se usa para mandar órdenes**. No sabe s
 | Sitio | Versión | Cómo se mira |
 |---|---|---|
 | Placa | La nueva, grabada el 2026-12-24 a las 14:07 | En el registro salen «eskuz piztu da» y «ordutegiak piztu du» |
-| App publicada (el móvil se actualiza solo) | `txabola-12`: el humor de JARVIS no contradice los datos | Al pie de la app |
+| App publicada (el móvil se actualiza solo) | `txabola-13`: conversación en directo con JARVIS | Al pie de la app |
 | Esta carpeta | Lo mismo, en un commit | `git status` |
 
 ## Sin probar

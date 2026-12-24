@@ -61,10 +61,11 @@ La dirección del broker va en `MQTT_ZERBITZARIA` (`src/konfigurazioa.h`) y, par
   - Con «horas de luz» usa la última ventana que dio la placa: se desvía 1 o 2 minutos por día sin conexión.
 - **El botón de abajo abre el chat de JARVIS y se pone a escuchar** con un solo toque. Al tocar el campo de texto, deja de escuchar.
 - **Un horario nuevo no cambia el relé hasta su siguiente hora** (lo decide el firmware, a propósito). Si al guardarlo el relé no está como tocaría ahora, la app pregunta si lo cambia ya: en la tarjeta o, si lo ha puesto JARVIS, en su ventana.
-- **JARVIS, el asistente IA** (`docs/jarvis*.{mjs,js}`, `laburpena.mjs`, `gemini.mjs`, `ahotsa.mjs`; plan en `PLAN-jarvis.md`):
+- **JARVIS, el asistente IA** (`docs/jarvis*.{mjs,js}`, `laburpena.mjs`, `gemini.mjs`, `ahotsa.mjs`, `zuzenean.mjs`; plan en `PLAN-jarvis.md`):
   - Hace un resumen de la noche en euskera (si la IA falla, lo hacen las reglas) y tiene chat y voz en castellano.
   - Puede proponer órdenes, pero no envía nada sin un toque en «Sí», y solo lo que permitirían los interruptores.
   - Usa Gemini `gemini-3.5-flash-lite` en el nivel gratuito (15 peticiones por minuto, 500 al día). Si Google retira el modelo (error 404), se cambia `GEMINI_EREDUA` en `docs/gemini.mjs`.
+  - **Conversación en directo** (`docs/zuzenean.mjs`): botón aparte en el chat, con el modelo de voz `gemini-live-1`. Nivel gratuito: 20 conversaciones al día y 5 por minuto. Las órdenes pasan por el mismo «¿Lo hago?» y solo salen con el toque en «Sí». La voz (`LIVE_AHOTSA`) y el modelo (`LIVE_EREDUA`) se cambian en ese archivo.
   - La clave se pega en «Clave de Gemini» y queda en ese móvil (`localStorage`). Créala en un proyecto de Google **sin facturación**: así otra página del mismo origen no podría gastar nada aunque la leyera.
   - Si alguien habla de tocar la valla, el aviso de desenchufar el energizador lo pone el código aunque la IA lo olvide (`hesiAbisuarekin` en `docs/jarvis.mjs`). Si piden apagarla sin decir cuánto tiempo, primero avisa y lo pregunta.
   - El texto de la IA se tira si trae horas o números que no están en los datos, o si dice que ya ha hecho algo.
